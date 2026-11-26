@@ -101,13 +101,26 @@ def ws_path(name=None):
     die("no workspace: run `mm start <name>` or cd into a workspace")
 
 
+def env_line(line):
+    """(KEY, value) from one .mm.env line, or None. A quoted value ends at its closing quote; an unquoted value ends
+    at ' #'. So MM_X=''   # comment is empty, not the comment (the start template has such lines)."""
+    m = re.match(r"\s*(?:export\s+)?(MM_[A-Z0-9_]+)=(.*)$", line.rstrip("\r\n"))
+    if not m:
+        return None
+    raw = m.group(2).strip()
+    if raw[:1] in ("'", '"'):
+        end = raw.find(raw[0], 1)
+        return m.group(1), raw[1:end] if end > 0 else raw[1:]
+    return m.group(1), re.split(r"\s+#", raw, maxsplit=1)[0].strip()
+
+
 def load_env(ws):
     f = os.path.join(ws, ".mm.env")
     if os.path.exists(f):
         for line in open(f):
-            m = re.match(r"\s*(?:export\s+)?(MM_[A-Z_]+)=['\"]?(.*?)['\"]?\s*$", line)
-            if m and m.group(1) not in os.environ and m.group(2):
-                os.environ[m.group(1)] = m.group(2)
+            kv = env_line(line)
+            if kv and kv[0] not in os.environ and kv[1]:
+                os.environ[kv[0]] = kv[1]
 
 
 def need(*keys):

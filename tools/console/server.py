@@ -368,10 +368,10 @@ def env_display(ws):
     p = os.path.join(ws, ".mm.env")
     if os.path.exists(p):
         for line in open(p):
-            m = re.match(r"\s*(?:export\s+)?(MM_SOURCE_URL|MM_TARGET_URL)=['\"]?(.*?)['\"]?\s*$", line)
-            if m and m.group(2):
-                u = urllib.parse.urlparse(m.group(2))
-                out["source" if "SOURCE" in m.group(1) else "target"] = f"{u.scheme}://{urllib.parse.unquote(u.username or '')}@{u.hostname}:{u.port}{u.path}"
+            kv = mm.env_line(line)
+            if kv and kv[0] in ("MM_SOURCE_URL", "MM_TARGET_URL") and kv[1]:
+                u = urllib.parse.urlparse(kv[1])
+                out["source" if "SOURCE" in kv[0] else "target"] = f"{u.scheme}://{urllib.parse.unquote(u.username or '')}@{u.hostname}:{u.port}{u.path}"
     return out
 
 
@@ -383,9 +383,9 @@ def env_lines(ws):
 
 def env_value(ws, key):
     for line in env_lines(ws):
-        m = re.match(r"\s*(?:export\s+)?" + key + r"=['\"]?(.*?)['\"]?\s*$", line)
-        if m and m.group(1):
-            return m.group(1)
+        kv = mm.env_line(line)
+        if kv and kv[0] == key and kv[1]:
+            return kv[1]
     return ""
 
 
