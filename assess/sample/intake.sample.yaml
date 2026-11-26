@@ -1,0 +1,14 @@
+# Intake answers merged into C15_network_target before rules run.
+target_tier: standard            # self-hosted | advanced | standard | basic
+target_vcpus: 24
+target_regions: 1
+needs_replication: true          # customer cannot take a full-load downtime window
+downtime_tolerance_min: 30
+rollback_required: true
+bucket_available: true
+private_connectivity_required: false
+tables_online_during_load: false
+molt_host_memory_gb: 16
+transfer_path: ""                # CRDB sources only: backup_restore | pcr | ldr
+exclude_tables:
+  - legacy.remote_prices

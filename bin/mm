@@ -1,0 +1,2262 @@
+#!/usr/bin/env python3
+"""mm: one button for an Oracle -> CockroachDB migration.
+
+Each command is one button. They run in order; each stops at its gate and
+records the result in the Migration Blueprint (blueprint.yaml) in the
+workspace. `mm next` presses whichever button is next.
+
+  mm start <name> [--target self-hosted|advanced|standard|basic] [--customer C]
+                  [--schema APP] [--downtime-minutes N]
+                                 create ~/migrations/<name> and its Blueprint
+  mm diagnose                    read-only diagnostic on Oracle -> assessment,
+                                 leftover list, offline/online decision, report.html
+  mm size [--growth X] [--peak-factor X] [--regions N] [--rf N] [--vcpu-per-node N] [--json]
+                                 CockroachDB cluster size from the diagnostic, with the math and a
+                                 confidence; writes sizing/sizing.json and sizing/create-cluster.md
+  mm decide offline|online       confirm the path (the Diagnose report recommends one)
+  mm convert                     Oracle DDL -> CockroachDB target.sql + finalize.sql + edit-log.md
+  mm prepare                     check source prerequisites (writes the DBA script), create target schema
+  mm load                        MOLT Fetch (PK tables, PK-less tables) + read-only side-load of object types
+  mm replicate start|status|logs|stop MOLT Replicator from the Load SCN (online path only)
+  mm replicate start --scn <n>   ...or from an SCN / --scn-time you choose (data already loaded as of it; --reset)
+  mm scn check <n> | --time T    can CDC start there? (SCN in the past, archived logs kept, supplemental logging)
+  mm finalize                    indexes and defaults (FKs and sequences wait for cut-over while replicating)
+  mm verify                      MOLT Verify + row counts for tables MOLT can't verify
+  mm cutover                     guided: freeze writes, drain, verify, FKs, sequences, switch
+  mm retire                      check nothing still writes to Oracle; cleanup script
+  mm failback plan|start|status|logs|repair|stop
+                                 after cut-over: CockroachDB changefeed -> MOLT Replicator -> Oracle,
+                                 so the application can switch back (MM_FAILBACK_URL: Oracle writer)
+  mm status | next | report | doctor | help
+
+Workspace: ~/migrations/<name> (or MM_WORKSPACE, or the current directory if
+it holds blueprint.yaml). Connection strings come from environment variables
+or <workspace>/.mm.env; only the variable names are ever written to files:
+  MM_SOURCE_URL       oracle://user:pass@host:1521/PDB_SERVICE   (migration user)
+  MM_SOURCE_CDB_URL   oracle://c##user:pass@host:1521/CDB_SERVICE (multitenant only)
+  MM_COLLECT_URL      optional read-only diagnostic user (defaults to MM_SOURCE_URL)
+  MM_TARGET_URL       postgresql://user:pass@host:26257/db?sslmode=verify-full
+
+Tools run inside the mm-toolbox container image (MOLT, Replicator, cockroach),
+so the only local requirement is podman or docker. Set MM_NATIVE=1 to use
+locally installed tools instead. Oracle SQL runs through bin/osql
+(python-oracledb thin mode, no Oracle client; Oracle 12.1+, TLS rather than
+Native Network Encryption); MM_SQLPLUS=sqlplus uses SQL*Plus instead.
+Inside the app image (MM_IN_TOOLBOX=1) everything runs natively: Replicator
+is a background process with <workspace>/run/<name>.pid and logs/<name>.log.
+"""
+import argparse
+import collections
+import io
+import datetime
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+
+MM = os.environ.get("MM_HOME") or os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+IMAGE = os.environ.get("MM_TOOLBOX_IMAGE", "mm-toolbox:latest")
+IN_TOOLBOX = os.environ.get("MM_IN_TOOLBOX") == "1"
+NATIVE = IN_TOOLBOX or os.environ.get("MM_NATIVE") == "1"
+PHASE = {"intake": 0, "collect": 1, "assess": 2, "design": 3, "convert": 4, "prepare": 5, "load": 6,
+         "replicate": 7, "finalize": 8, "verify": 9, "cutover": 10, "retire": 11}
+ENV_KEYS = ("MM_SOURCE_URL", "MM_SOURCE_CDB_URL", "MM_COLLECT_URL", "MM_TARGET_URL")
+B, G, Y, R, D, X = "\033[1m", "\033[32m", "\033[33m", "\033[31m", "\033[2m", "\033[0m"
+
+
+# ------------------------------------------------------------------ output
+def say(msg): print(f"{B}==>{X} {msg}", flush=True)
+def ok(msg): print(f"  {G}✓{X} {msg}", flush=True)
+def warn(msg): print(f"  {Y}!{X} {msg}", flush=True)
+def bad(msg): print(f"  {R}✗{X} {msg}", flush=True)
+def die(msg): print(f"{R}error:{X} {msg}", file=sys.stderr); sys.exit(1)
+
+
+def confirm(question):
+    if os.environ.get("MM_YES") == "1":
+        print(f"  {question} [auto-yes]")
+        return True
+    if not sys.stdin.isatty():
+        die(f"needs confirmation: {question} (rerun in a terminal or set MM_YES=1)")
+    return input(f"  {question} [y/N] ").strip().lower() in ("y", "yes")
+
+
+# ------------------------------------------------------------------ workspace
+def ws_path(name=None):
+    if name:
+        return os.path.join(os.environ.get("MM_WORKSPACES", os.path.expanduser("~/migrations")), name)
+    if os.environ.get("MM_WORKSPACE"):
+        return os.environ["MM_WORKSPACE"]
+    if os.path.exists("blueprint.yaml"):
+        return os.getcwd()
+    cur = os.path.expanduser("~/.mm-current")
+    if os.path.exists(cur):
+        return open(cur).read().strip()
+    die("no workspace: run `mm start <name>` or cd into a workspace")
+
+
+def load_env(ws):
+    f = os.path.join(ws, ".mm.env")
+    if os.path.exists(f):
+        for line in open(f):
+            m = re.match(r"\s*(?:export\s+)?(MM_[A-Z_]+)=['\"]?(.*?)['\"]?\s*$", line)
+            if m and m.group(1) not in os.environ and m.group(2):
+                os.environ[m.group(1)] = m.group(2)
+
+
+def need(*keys):
+    missing = [k for k in keys if not os.environ.get(k)]
+    if missing:
+        die(f"set {', '.join(missing)} (environment or <workspace>/.mm.env)")
+
+
+def state(ws):
+    p = os.path.join(ws, "mm-state.json")
+    return json.load(open(p)) if os.path.exists(p) else {}
+
+
+def save_state(ws, st):
+    json.dump(st, open(os.path.join(ws, "mm-state.json"), "w"), indent=1, default=str)
+
+
+def bp(ws, *args, check=True):
+    r = subprocess.run([sys.executable, f"{MM}/blueprint/blueprint.py", *args], capture_output=True, text=True)
+    if check and r.returncode != 0:
+        die((r.stderr or r.stdout).strip())
+    return r
+
+
+def phase(ws, name, status, evidence=None):
+    args = ["set-phase", ws, str(PHASE[name]), "--status", status]
+    if evidence:
+        args += ["--evidence", evidence]
+    r = bp(ws, *args, check=False)
+    if r.returncode != 0:
+        die((r.stderr or r.stdout).strip() + f"\n  (gate: finish the earlier phase first, see `mm status`)")
+
+
+def gate(ws, name):
+    """Refuse to press a button while an earlier phase is not done."""
+    import yaml
+    b = yaml.safe_load(open(os.path.join(ws, "blueprint.yaml")))
+    todo = [s for s in b["status"] if s["phase"] < PHASE[name] and s["status"] != "done"]
+    if todo:
+        die(f"`{name}` is locked: phase {todo[0]['phase']} {todo[0]['name']} is {todo[0]['status']}. Run `mm next`.")
+    phase(ws, name, "in-progress")
+
+
+def ts():
+    return datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+# ------------------------------------------------------------------ connections
+def ora_parts(url):
+    u = urllib.parse.urlparse(url)
+    return (urllib.parse.unquote(u.username or ""), urllib.parse.unquote(u.password or ""),
+            u.hostname, u.port or 1521, u.path.lstrip("/"))
+
+
+def ora_ezconnect(url):
+    if not url.startswith("oracle://"):
+        return url            # already user/pass@//host:port/svc or a TNS alias
+    user, pw, host, port, svc = ora_parts(url)
+    return f"{user}/{pw}@//{host}:{port}/{svc}"
+
+
+def host_alias():
+    ct = runtime()
+    return "host.docker.internal" if ct and os.path.basename(ct) == "docker" else "host.containers.internal"
+
+
+LINUX = sys.platform.startswith("linux")
+
+
+def for_container(url):
+    """localhost in a URL means the machine running mm; from inside the toolbox that's the host alias.
+    On Linux the toolbox uses host networking, so localhost already works."""
+    if NATIVE or LINUX or not url:
+        return url
+    return re.sub(r"(@|//)(localhost|127\.0\.0\.1)([:/])", lambda m: m.group(1) + host_alias() + m.group(3), url)
+
+
+def runtime():
+    return shutil.which("podman") or shutil.which("docker")
+
+
+def redact(s):
+    return re.sub(r"(://[^:/@]+:)[^@]+@", r"\1***@", re.sub(r"(\w+)/[^@/\s]+@", r"\1/***@", s))
+
+
+def run(cmd, ws, stdin=None, log=None, check=True, quiet=False, detach_name=None, ports=(), local=False):
+    """Run a tool natively or in the toolbox (local=True: always on this machine). cmd is a list; file paths must be inside ws."""
+    if NATIVE or local:
+        full = cmd
+    else:
+        ct = runtime() or die("podman or docker is required (or set MM_NATIVE=1)")
+        full = [ct, "run", "--rm" if not detach_name else "-d", "-i", "-v", f"{ws}:{ws}", "-w", ws,
+                "-e", "MM_IN_TOOLBOX=1"]
+        if os.environ.get("MM_SQLPLUS"):
+            full += ["-e", f"MM_SQLPLUS={os.environ['MM_SQLPLUS']}"]   # the collector's client choice
+        # mm keeps each tool's output in the workspace log; podman's default log driver would copy it into the
+        # system journal/syslog too (MOLT Verify can print a line per row: GBs on a busy host)
+        full += ["--log-driver", "k8s-file", "--log-opt", "max-size=50mb"] if detach_name else ["--log-driver", "none"]
+        if detach_name:
+            full += ["--name", detach_name]
+        if LINUX:
+            full += ["--network", "host"]   # reach databases on the host's localhost; published ports aren't needed
+        else:
+            for p in ports:
+                full += ["-p", f"{p}:{p}"]
+        if os.path.isdir(os.path.join(MM, "collectors")):
+            full += ["-v", f"{MM}:/opt/mm:ro"]   # always run this copy of the method, not the one baked into the image
+        if os.path.basename(ct) == "podman" or "arm" in os.uname().machine or os.uname().machine == "aarch64":
+            full += ["--arch", "amd64"]
+        full += [IMAGE, *cmd]
+    if not quiet:
+        print(f"  {D}$ {redact(' '.join(shlex.quote(c) for c in cmd))[:300]}{X}", flush=True)
+    t0 = time.time()
+    r = subprocess.run(full, input=stdin, capture_output=True, text=True)
+    if log:
+        with open(log, "a") as f:
+            f.write(f"\n### {redact(' '.join(cmd))}\n{redact(r.stdout)}\n{redact(r.stderr)}\n")
+    if check and r.returncode != 0:
+        tail = "\n".join((r.stderr or r.stdout).strip().splitlines()[-8:])
+        die(f"command failed ({r.returncode}):\n{redact(tail)}" + (f"\n  full log: {log}" if log else ""))
+    r.seconds = round(time.time() - t0, 1)
+    return r
+
+
+# ------------------------------------------------------------------ long-running tools (Replicator)
+# With a container runtime (and not MM_NATIVE) each one is a detached toolbox container: `run -d`, `logs`, `ps`, `rm`.
+# Natively (inside the app image, MM_IN_TOOLBOX=1, or MM_NATIVE=1) it's a detached process with a pidfile in
+# <ws>/run/<name>.pid and its output in <ws>/logs/<name>.log; no Docker socket needed. Same five verbs either way.
+def bg_native():
+    return NATIVE or not runtime()
+
+
+def bg_files(ws, name):
+    return os.path.join(ws, "run", f"{name}.pid"), os.path.join(ws, "logs", f"{name}.log")
+
+
+def bg_info(ws, name):
+    pidf = bg_files(ws, name)[0]
+    try:
+        return json.load(open(pidf))
+    except (OSError, ValueError):
+        return None
+
+
+def pid_alive(pid, exe="replicator"):
+    """The pid is ours only if it still runs the tool: after a container restart pids are reused."""
+    try:
+        os.kill(pid, 0)
+    except (OSError, TypeError):
+        return False
+    if os.path.exists(f"/proc/{pid}"):
+        try:
+            if open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] == "Z":
+                return False
+            return exe in open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode(errors="replace")
+        except OSError:
+            return False
+    r = subprocess.run(["ps", "-p", str(pid), "-o", "stat=,command="], capture_output=True, text=True)
+    return r.returncode == 0 and not r.stdout.strip().startswith("Z") and exe in r.stdout
+
+
+def bg_start(ws, name, cmd, ports=(), log=None):
+    """Start a long-running tool detached; returns once it is started (not once it works)."""
+    bg_rm(ws, name)
+    if not bg_native():
+        return run(cmd, ws, detach_name=name, ports=ports, log=log)
+    pidf, out = bg_files(ws, name)
+    for d in (pidf, out):
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+    if os.path.exists(out):   # keep the previous run's output, like a removed container's logs aren't kept either
+        os.replace(out, out + ".1")
+    print(f"  {D}$ {redact(' '.join(shlex.quote(c) for c in cmd))[:300]}{X}", flush=True)
+    with open(out, "w") as f:
+        # own session: a console job or terminal that ends doesn't take Replicator with it
+        p = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=ws, start_new_session=True)
+    info = {"pid": p.pid, "exe": os.path.basename(cmd[0]), "started": time.time(), "log": out, "ports": list(ports)}
+    with open(pidf + ".tmp", "w") as f:
+        json.dump(info, f)
+    os.replace(pidf + ".tmp", pidf)
+    if log:
+        with open(log, "a") as f:
+            f.write(f"\n### {redact(' '.join(cmd))} (pid {p.pid}, output in {out})\n")
+    return p
+
+
+def bg_status(ws, name, all_=False):
+    """'' when not running (and, unless all_, when it exited); otherwise a short status like `podman ps` shows."""
+    if not bg_native():
+        r = subprocess.run([runtime(), "ps", *(["-a"] if all_ else []), "--filter", f"name={name}", "--format", "{{.Status}}"],
+                           capture_output=True, text=True)
+        return r.stdout.strip()
+    info = bg_info(ws, name)
+    if not info:
+        return ""
+    if pid_alive(info["pid"], info.get("exe", "replicator")):
+        up = int(time.time() - info["started"])
+        return f"Up {up // 3600}h{up % 3600 // 60:02d}m (pid {info['pid']})" if up >= 3600 else f"Up {up // 60}m{up % 60:02d}s (pid {info['pid']})"
+    return f"Exited (pid {info['pid']} is gone; output in {os.path.relpath(info['log'], ws)})" if all_ else ""
+
+
+def bg_logs(ws, name, since_s=None):
+    if not bg_native():
+        r = subprocess.run([runtime(), "logs", *(["--since", f"{since_s}s"] if since_s else []), name], capture_output=True, text=True)
+        return r.stdout + r.stderr
+    out = bg_files(ws, name)[1]
+    try:
+        with open(out, "rb") as f:
+            f.seek(max(0, os.path.getsize(out) - 4_000_000))   # Replicator can log a lot; the tail is what matters
+            txt = f.read().decode(errors="replace")
+    except OSError:
+        return ""
+    if since_s:
+        cut = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=since_s)
+        keep = []
+        for line in txt.splitlines():
+            m = re.search(r'time="?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:\d\d)?', line)
+            if m:
+                try:
+                    t = datetime.datetime.fromisoformat(m.group(1) + (m.group(2) or "Z").replace("Z", "+00:00"))
+                    if t < cut:
+                        continue
+                except ValueError:
+                    pass
+            keep.append(line)
+        txt = "\n".join(keep)
+    return txt
+
+
+def bg_signal(ws, name, sig):
+    if not bg_native():
+        return subprocess.run([runtime(), "kill", "--signal", sig, name], capture_output=True)
+    info = bg_info(ws, name)
+    if info and pid_alive(info["pid"], info.get("exe", "replicator")):
+        os.kill(info["pid"], getattr(__import__("signal"), "SIG" + sig))
+
+
+def bg_stop(ws, name, grace=30):
+    """TERM, then KILL after the grace period (what `podman stop -t` does). The pidfile stays for status."""
+    if not bg_native():
+        return subprocess.run([runtime(), "stop", "-t", str(grace), name], capture_output=True)
+    import signal
+    info = bg_info(ws, name)
+    if not info or not pid_alive(info["pid"], info.get("exe", "replicator")):
+        return
+    pid = info["pid"]
+    try:
+        os.killpg(pid, signal.SIGTERM)   # its own session: the group is the tool and anything it started
+    except OSError:
+        os.kill(pid, signal.SIGTERM)
+    t0 = time.time()
+    while time.time() - t0 < grace and pid_alive(pid, info.get("exe", "replicator")):
+        try:
+            os.waitpid(pid, os.WNOHANG)   # reap it when we started it in this process
+        except ChildProcessError:
+            pass
+        time.sleep(0.5)
+    if pid_alive(pid, info.get("exe", "replicator")):
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def bg_rm(ws, name):
+    if not bg_native():
+        return subprocess.run([runtime(), "rm", "-f", name], capture_output=True)
+    bg_stop(ws, name, grace=10)
+    pidf = bg_files(ws, name)[0]
+    if os.path.exists(pidf):
+        os.remove(pidf)
+
+
+def use_sqlplus():
+    """MM_SQLPLUS=sqlplus: run scripts with SQL*Plus (a full Oracle client) instead of osql."""
+    return os.environ.get("MM_SQLPLUS") == "sqlplus"
+
+
+_OSQL_LOCAL = None
+
+
+def osql_local():
+    """Outside the app image/toolbox osql runs on this machine when an interpreter here has python-oracledb
+    (no container round trip, and localhost means this machine); otherwise in the toolbox."""
+    global _OSQL_LOCAL
+    if _OSQL_LOCAL is None:
+        py = app_python()
+        _OSQL_LOCAL = py if subprocess.run([py, "-c", "import oracledb"], capture_output=True).returncode == 0 else ""
+    return _OSQL_LOCAL
+
+
+def collector_cmd(url, out):
+    """(command, run-locally) for the Oracle collector: on this machine when osql can run here, else in the toolbox."""
+    if NATIVE or (not use_sqlplus() and osql_local()):
+        if not NATIVE:
+            os.environ.setdefault("MM_PYTHON", osql_local())   # osql finds python-oracledb through it
+        return ["bash", f"{MM}/collectors/oracle/collect.sh", ora_ezconnect(url), out], True
+    return ["bash", "/opt/mm/collectors/oracle/collect.sh", ora_ezconnect(for_container(url)), out], False
+
+
+def sqlplus(ws, url, sql, log=None, check=True):
+    """Run a SQL*Plus-style script against Oracle: osql (bin/osql, python-oracledb thin mode, no Oracle client) by
+    default, SQL*Plus with MM_SQLPLUS=sqlplus. The name stays: the console and older callers use it."""
+    if use_sqlplus():
+        cmd, conn, local = ["sqlplus", "-S", "-L", "/nolog"], ora_ezconnect(for_container(url)), False
+    elif NATIVE:
+        cmd, conn, local = [app_python(), f"{MM}/bin/osql", "-S", "-L", "/nolog"], ora_ezconnect(url), True
+    elif osql_local():
+        cmd, conn, local = [osql_local(), f"{MM}/bin/osql", "-S", "-L", "/nolog"], ora_ezconnect(url), True
+    else:
+        cmd, conn, local = ["osql", "-S", "-L", "/nolog"], ora_ezconnect(for_container(url)), False
+    script = f"WHENEVER SQLERROR EXIT SQL.SQLCODE\nCONNECT {conn}\n{sql}\nEXIT\n"
+    r = run(cmd, ws, stdin=script, log=log, check=False, quiet=True, local=local)
+    if check and (r.returncode != 0 or re.search(r"^(ORA|SP2|DPY)-\d+", r.stdout, re.M)):
+        err = re.findall(r"^(?:ORA|SP2|DPY)-\d+.*$", r.stdout, re.M)
+        die(("SQL*Plus: " if use_sqlplus() else "Oracle: ") + (err[0] if err else (r.stdout + r.stderr).strip()[-300:]))
+    return r.stdout
+
+
+def crdb(ws, sql=None, file=None, log=None, check=True, fmt="tsv"):
+    args = ["cockroach", "sql", "--url", for_container(os.environ["MM_TARGET_URL"]), f"--format={fmt}"]
+    args += ["-f", file] if file else ["-e", sql]
+    return run(args, ws, log=log, check=check, quiet=True)
+
+
+def target_db():
+    return urllib.parse.urlparse(os.environ["MM_TARGET_URL"]).path.lstrip("/") or "defaultdb"
+
+
+def insecure_target():
+    q = urllib.parse.parse_qs(urllib.parse.urlparse(os.environ["MM_TARGET_URL"]).query)
+    return q.get("sslmode", ["verify-full"])[0] in ("disable", "allow", "prefer")
+
+
+def molt_common(st):
+    a = ["--source", for_container(os.environ["MM_SOURCE_URL"]), "--target", for_container(os.environ["MM_TARGET_URL"]),
+         "--schema-filter", st["schema"].lower(), "--non-interactive"]
+    if os.environ.get("MM_SOURCE_CDB_URL"):
+        a += ["--source-cdb", for_container(os.environ["MM_SOURCE_CDB_URL"])]
+    if insecure_target():
+        a += ["--allow-tls-mode-disable"]
+    # MOLT listens on 127.0.0.1:3030 by default; with host networking two tasks' fetch/verify would collide
+    a += ["--metrics-listen-addr", f"127.0.0.1:{free_port(32000, st['name'] + '-molt')}"]
+    return a
+
+
+VERIFY_LOG_ROWS = 1000
+
+
+def compact_verify_log(text):
+    """MOLT Verify output for the task log: every line except per-row mismatch lines beyond the first VERIFY_LOG_ROWS."""
+    out, n = [], 0
+    for line in text.splitlines():
+        if '"mismatching row value"' in line:
+            n += 1
+            if n > VERIFY_LOG_ROWS:
+                continue
+        out.append(line)
+    if n > VERIFY_LOG_ROWS:
+        out.append(f"(mm: {n - VERIFY_LOG_ROWS:,} more 'mismatching row value' lines not kept; {n:,} in all, counted in the result)")
+    return "\n".join(out)
+
+
+def molt_events(out):
+    for line in out.splitlines():
+        try:
+            yield json.loads(line)
+        except ValueError:
+            continue
+
+
+# ------------------------------------------------------------------ buttons
+def cmd_start(a):
+    ws = ws_path(a.name)
+    if os.path.exists(os.path.join(ws, "blueprint.yaml")) and not a.force:
+        die(f"{ws} already exists (use --force to re-create)")
+    os.makedirs(ws, exist_ok=True)
+    customer = a.customer or a.name
+    bp(ws, "init", ws, "--engine", "oracle", "--target", a.target, "--customer", customer, *(["--force"] if a.force else []))
+    # key names are the ones assess/normalize.py reads
+    intake = {"customer": customer, "source_engine": "oracle", "target_tier": a.target, "schemas": [a.schema.upper()],
+              "downtime_tolerance_min": a.downtime_minutes, "exclude_tables": ["REPLICATOR_SENTINEL"]}
+    import yaml
+    yaml.safe_dump(intake, open(os.path.join(ws, "intake.yaml"), "w"), sort_keys=False)
+    bp(ws, "import-intake", ws, os.path.join(ws, "intake.yaml"), check=False)
+    env = os.path.join(ws, ".mm.env")
+    if not os.path.exists(env):
+        with open(env, "w") as f:
+            f.write("# Connection strings for this migration. Never commit or share this file.\n"
+                    "MM_SOURCE_URL='oracle://MIGRATION_USER:password@db-host:1521/PDB_SERVICE'\n"
+                    "MM_SOURCE_CDB_URL=''   # multitenant only: oracle://C##MIGRATION_USER:password@db-host:1521/CDB_SERVICE\n"
+                    "MM_COLLECT_URL=''      # optional read-only diagnostic user; defaults to MM_SOURCE_URL\n"
+                    "MM_TARGET_URL='postgresql://user:password@crdb-host:26257/appdb?sslmode=verify-full'\n")
+        os.chmod(env, 0o600)
+    st = {"name": a.name, "schema": a.schema.upper(), "target": a.target, "downtime_minutes": a.downtime_minutes, "created": ts()}
+    save_state(ws, st)
+    open(os.path.expanduser("~/.mm-current"), "w").write(ws)
+    phase(ws, "intake", "done", "intake.yaml")
+    say(f"workspace {ws}")
+    ok(f"Blueprint created; source schema {st['schema']}; downtime window {a.downtime_minutes or 'not given'} min")
+    print(f"\n  Next: put the connection strings in {env} (or export them), then run {B}mm diagnose{X}")
+
+
+def cmd_diagnose(a):
+    ws = ws_path(); st = state(ws)
+    out = os.path.join(ws, "collector")
+    if getattr(a, "from_file", None):
+        # the customer ran the diagnostic kit themselves and sent back collector-output.json
+        gate(ws, "collect")
+        say(f"Diagnose: using diagnostic results supplied by the customer ({a.from_file})")
+        os.makedirs(out, exist_ok=True)
+        doc = json.load(open(a.from_file))
+        if (doc.get("meta") or {}).get("engine") != "oracle":
+            die("that file isn't an Oracle collector-output.json")
+        if os.path.abspath(a.from_file) != os.path.abspath(f"{out}/collector-output.json"):
+            shutil.copy(a.from_file, f"{out}/collector-output.json")
+        subprocess.run([sys.executable, f"{MM}/collectors/render_report.py", out, "oracle"], capture_output=True)
+        ok(f"collected {doc['meta'].get('collected_at')} by {doc['meta'].get('collected_by')} on {doc['meta'].get('database')}")
+        return diagnose_rest(ws, st, out)
+    url = os.environ.get("MM_COLLECT_URL") or os.environ.get("MM_SOURCE_URL")
+    url or need("MM_SOURCE_URL")
+    gate(ws, "collect")
+    say("Diagnose: read-only collector on Oracle (DBA_/V$ views only, nothing is written)")
+    cmd, local = collector_cmd(url, out)
+    r = run(cmd, ws, log=os.path.join(ws, "logs", "diagnose.log"), check=False, local=local)
+    print("\n".join("    " + l for l in r.stdout.splitlines() if "[ok]" in l or "[skip]" in l or "assembled" in l))
+    if not os.path.exists(os.path.join(out, "collector-output.json")):
+        die("collector produced no output; see logs/diagnose.log")
+    diagnose_rest(ws, st, out)
+
+
+def diagnose_rest(ws, st, out):
+    # one collection can cover the whole database; this task's plan counts only its schema
+    r = subprocess.run([sys.executable, f"{MM}/assess/scope.py", f"{out}/collector-output.json", st["schema"]], capture_output=True, text=True)
+    if r.returncode == 0:
+        sc = json.loads(r.stdout)
+        ok(f"scoped to schema {sc['schema']}: {sc['tables']} tables, ~{(sc['est_rows'] or 0):,} rows, {round((sc['bytes'] or 0) / 1048576)} MB "
+           "(whole-database results kept in collector/collector-output.full.json)")
+    else:
+        warn("couldn't scope the diagnostic to the schema: " + (r.stderr or r.stdout).strip()[-200:])
+    phase(ws, "collect", "done", "collector/collector-report.md")
+    phase(ws, "assess", "in-progress")
+    say("Assess: rules, per-table verdicts, effort")
+    r = subprocess.run([sys.executable, f"{MM}/assess/assess.py", "--collector", f"{out}/collector-output.json",
+                        "--intake", f"{ws}/intake.yaml", "--rules", f"{MM}/assess/rules.yaml", "--out-dir", f"{ws}/assessment"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        die(r.stderr[-500:])
+    ok(r.stdout.strip().split(" -> ")[0])
+    bp(ws, "import-assessment", ws, f"{ws}/assessment/assessment.json", "--collector-report", "collector/collector-report.md", check=False)
+    lo_args = [sys.executable, f"{MM}/assess/leftovers.py", f"{out}/collector-output.json", f"{ws}/leftovers"]
+    if st.get("downtime_minutes"):
+        lo_args += ["--window-min", str(st["downtime_minutes"])]
+    if st.get("measured_rate_mbps"):
+        lo_args += ["--rate-mbps", str(st["measured_rate_mbps"])]
+    res = json.loads(subprocess.run(lo_args, capture_output=True, text=True, check=True).stdout)
+    ok(f"leftover list: {res['leftovers']} objects MOLT won't move (leftovers/leftovers.md)")
+    phase(ws, "assess", "done", "assessment/assessment.md, leftovers/leftovers.md")
+    lo = json.load(open(f"{ws}/leftovers/leftovers.json"))
+    p = lo["path"]
+    st["recommended_path"] = p["recommendation"]
+    save_state(ws, st)
+    try:   # sizing never blocks the migration
+        r = write_sizing(ws, st, st.get("sizing_overrides") or {})
+        ok(f"sizing: {r['recommendation']['nodes']} nodes x {r['recommendation']['vcpu_per_node']} vCPU, confidence {r['confidence']['level']} (sizing/, `mm size`)")
+    except (Exception, SystemExit) as e:
+        warn(f"sizing skipped: {e}")
+    phase(ws, "design", "waiting-approval")
+    report = subprocess.run([sys.executable, f"{MM}/assess/report_html.py", ws], capture_output=True, text=True).stdout.strip()
+    say(f"Recommended path: {B}{p['recommendation']}{X}: {p['reason']}")
+    if p["online_blockers"]:
+        warn("online path needs on the source first: " + ", ".join(p["online_blockers"]) + " (mm prepare writes the DBA script)")
+    print(f"\n  Report: {report}\n  Review it with the customer, then run {B}mm decide offline{X} or {B}mm decide online{X}")
+
+
+def sizing_mod():
+    sys.path.insert(0, f"{MM}/assess")
+    import sizing
+    return sizing
+
+
+def ccloud_help():
+    """`ccloud cluster create --help` of the installed ccloud, so the create command only uses flags it has."""
+    exe = shutil.which("ccloud")
+    if not exe:
+        return None, None
+    try:
+        h = subprocess.run([exe, "cluster", "create", "--help"], capture_output=True, text=True, timeout=20).stdout
+        v = subprocess.run([exe, "version"], capture_output=True, text=True, timeout=20).stdout.strip().split("\n")[0]
+        return h or None, v
+    except (OSError, subprocess.SubprocessError):
+        return None, None
+
+
+def write_sizing(ws, st, over, save=True):
+    """sizing/sizing.json, sizing/create-cluster.md and (save) the Blueprint's sizing block, from the collector output."""
+    sz = sizing_mod()
+    src = os.path.join(ws, "collector", "collector-output.json")
+    if not os.path.exists(src):
+        die("sizing reads the diagnostic results: run `mm diagnose` first (or upload the kit's collector-output.json)")
+    r = sz.size(json.load(open(src)), {**over, "measured_rate_mbps": st.get("measured_rate_mbps")})
+    out = os.path.join(ws, "sizing")
+    os.makedirs(out, exist_ok=True)
+    json.dump(r, open(f"{out}/sizing.json", "w"), indent=1)
+    h, v = ccloud_help()
+    open(f"{out}/create-cluster.md", "w").write(sz.create_cluster_md(r, st.get("name") or os.path.basename(ws), h, v))
+    if save:
+        bp(ws, "set", ws, "assessment.sizing", json.dumps(sz.blueprint_block(r)), check=False)
+        st["sizing_overrides"] = over
+        save_state(ws, st)
+    return r
+
+
+def cmd_size(a):
+    ws = ws_path(); st = state(ws)
+    if a.regions is not None and not 1 <= a.regions <= 9 or a.rf is not None and a.rf not in (3, 5) or \
+       a.growth is not None and not 1 <= a.growth <= 10 or a.peak_factor is not None and not 1 <= a.peak_factor <= 20 or \
+       a.vcpu_per_node is not None and a.vcpu_per_node not in (2, 4, 8, 16, 32, 48, 64):
+        die("out of range: --regions 1-9, --rf 3 or 5, --growth 1-10, --peak-factor 1-20, --vcpu-per-node 2/4/8/16/32/48/64")
+    over = {k: getattr(a, k) for k in sizing_mod().KNOBS if getattr(a, k) is not None}
+    r = write_sizing(ws, st, over, save=not a.files_only)
+    if a.json:
+        print(json.dumps(r)); return
+    say(f"Sizing: {r.get('database') or st.get('schema')}" + (f" (schema {r['scoped_to_schema']})" if r.get("scoped_to_schema") else ""))
+    print("\n".join(("  " + l) if l else "" for l in sizing_mod().render_text(r).splitlines()))
+    ok(f"wrote {ws}/sizing/sizing.json and sizing/create-cluster.md" + ("" if a.files_only else "; Blueprint sizing block updated"))
+
+
+def cmd_decide(a):
+    ws = ws_path(); st = state(ws)
+    st["path"] = a.path
+    save_state(ws, st)
+    bp(ws, "set", ws, "decisions.D1_downtime.chosen", a.path, check=False)
+    phase(ws, "design", "done", f"path={a.path} (recommended {st.get('recommended_path')})")
+    ok(f"path set to {a.path}")
+    print(f"  Next: {B}mm convert{X}")
+
+
+def cmd_convert(a):
+    ws = ws_path(); st = state(ws); need("MM_SOURCE_URL", "MM_TARGET_URL")
+    gate(ws, "convert")
+    sd = os.path.join(ws, "schema"); os.makedirs(sd, exist_ok=True)
+    log = os.path.join(ws, "logs", f"convert-{ts()}.log")
+    say(f"Export DDL for {st['schema']} (DBMS_METADATA, read-only)")
+    ddl = sqlplus(ws, os.environ.get("MM_COLLECT_URL") or os.environ["MM_SOURCE_URL"],
+                  f"DEFINE schema = {st['schema']}\n" + open(f"{MM}/convert/oracle_export_ddl.sql").read().replace("EXIT\n", ""), log=log)
+    open(f"{sd}/source.sql", "w").write(ddl)
+    ok(f"schema/source.sql ({ddl.count('CREATE ')} statements)")
+    say("Clean Oracle DDL for MOLT (type decisions R-ORA-040..045)")
+    subprocess.run([sys.executable, f"{MM}/convert/oracle_convert.py", "pre", f"{sd}/source.sql", f"{sd}/clean.sql", f"{sd}/edit-log.md"], check=True)
+    say("molt convert oracle (validates every statement against CockroachDB)")
+    # molt names its temporary database after the current second (_migrate_<epoch>), so two conversions
+    # starting together collide (MOLT finding #12): give each task its own evaluation database
+    # per task, not per target database: several tasks (schemas) often share one target and convert at the same time
+    evaldb = ("_conv_" + re.sub("[^a-z0-9]", "_", st["name"].lower()))[:60]
+    crdb(ws, f"DROP DATABASE IF EXISTS {evaldb} CASCADE; CREATE DATABASE {evaldb};", log=log)
+    r = run(["molt", "convert", "oracle", "--schema", f"{sd}/clean.sql", "--format", "crdb", "--out", f"{sd}/molt-target.sql",
+             "--url", for_container(os.environ["MM_TARGET_URL"]), "--db", evaldb], ws, log=log, check=False)
+    crdb(ws, f"DROP DATABASE IF EXISTS {evaldb} CASCADE;", log=log, check=False)
+    failed = re.search(r"Failed Statements:\s*(\d+)", (r.stdout or "") + (r.stderr or ""))
+    ok(f"MOLT: {failed.group(1) if failed else '?'} failed statements")
+    res = subprocess.run([sys.executable, f"{MM}/convert/oracle_convert.py", "post", f"{sd}/molt-target.sql", sd, f"{sd}/edit-log.md",
+                          "--collector", f"{ws}/collector/collector-output.json", "--defaults", f"{sd}/clean.sql.defaults.json",
+                          "--schema", st["schema"]], capture_output=True, text=True, check=True)
+    probs = json.loads(res.stdout)["problems"]
+    ntab = len(re.findall(r"CREATE\s+TABLE", open(f"{sd}/target.sql").read(), re.I))
+    src_tab = len(re.findall(r"CREATE\s+TABLE", open(f"{sd}/source.sql").read(), re.I))
+    if src_tab and not ntab:   # e.g. the target database didn't exist when MOLT evaluated the DDL
+        phase(ws, "convert", "blocked", "no tables in target.sql")
+        die(f"schema/target.sql has no tables although Oracle has {src_tab}: check that the target database exists "
+            f"({target_db()}) and the log, then rerun mm convert")
+    say("Test-apply target.sql + finalize.sql on a scratch database")
+    chk = ("_check_" + re.sub("[^a-z0-9]", "_", st["name"].lower()))[:60]   # per task: tasks sharing a target convert in parallel
+    crdb(ws, f"DROP DATABASE IF EXISTS {chk} CASCADE; CREATE DATABASE {chk};", log=log)
+    url_chk = re.sub(r"(/)[^/?]+(\?|$)", rf"\1{chk}\2", os.environ["MM_TARGET_URL"], count=1)
+    saved = os.environ["MM_TARGET_URL"]; os.environ["MM_TARGET_URL"] = url_chk
+    try:
+        r1 = crdb(ws, file=f"{sd}/target.sql", log=log, check=False)
+        r2 = crdb(ws, file=f"{sd}/finalize.sql", log=log, check=False)
+    finally:
+        os.environ["MM_TARGET_URL"] = saved
+    crdb(ws, f"DROP DATABASE IF EXISTS {chk} CASCADE;", log=log, check=False)
+    if r1.returncode or r2.returncode:
+        bad("scratch apply failed:\n" + (r1.stderr or r2.stderr)[-600:])
+        phase(ws, "convert", "blocked", "scratch apply failed; see " + os.path.basename(log))
+        sys.exit(1)
+    edits = sum(1 for l in open(f"{sd}/edit-log.md") if l.startswith("| ") and not l.startswith("| Object"))
+    ok(f"target.sql and finalize.sql apply cleanly; {edits} automatic edits in schema/edit-log.md; {probs} need review")
+    phase(ws, "convert", "done", "schema/target.sql, schema/finalize.sql, schema/edit-log.md")
+    print(f"  Review schema/edit-log.md, then {B}mm prepare{X}")
+
+
+def source_checks(ws, st, log):
+    out = sqlplus(ws, os.environ["MM_SOURCE_URL"], f"""SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 400
+SELECT 'LOG|'||log_mode||'|'||supplemental_log_data_min||'|'||supplemental_log_data_pk||'|'||force_logging FROM v$database;
+SELECT 'SENTINEL|'||COUNT(*) FROM all_tables WHERE owner='{st['schema']}' AND table_name='REPLICATOR_SENTINEL';
+SELECT 'SENTWRITE|'||COUNT(DISTINCT privilege) FROM all_tab_privs WHERE table_schema='{st['schema']}' AND table_name='REPLICATOR_SENTINEL'
+   AND privilege IN ('INSERT','UPDATE') AND grantee IN (USER, 'PUBLIC');
+SELECT 'ANYWRITE|'||COUNT(*) FROM session_privs WHERE privilege IN ('INSERT ANY TABLE','UPDATE ANY TABLE');
+SELECT 'VERSION|'||version FROM v$instance;""", log=log)
+    v = {l.split("|")[0]: l.split("|")[1:] for l in out.split() if "|" in l}
+    log_mode, smin, spk, force = (v.get("LOG") or ["?"] * 4)
+    return {"archivelog": log_mode == "ARCHIVELOG", "supplemental_min": smin in ("YES", "IMPLICIT"),
+            "supplemental_pk": spk == "YES", "force_logging": force == "YES",
+            "sentinel_table": (v.get("SENTINEL") or ["0"])[0] != "0",
+            # Replicator writes its progress into the sentinel: a table it can't write fails it a minute after start
+            "sentinel_writable": (v.get("SENTWRITE") or ["0"])[0] == "2" or (v.get("ANYWRITE") or ["0"])[0] == "2",
+            "version": (v.get("VERSION") or ["?"])[0]}
+
+
+def dba_script_rds(st, missing):
+    """Amazon RDS for Oracle: no SYSDBA; the same prerequisites go through rdsadmin procedures (run as the master user)."""
+    s = st["schema"]
+    user, _, _, _, _ = ora_parts(os.environ["MM_SOURCE_URL"])
+    lines = ["-- Amazon RDS for Oracle: run as the RDS master user. Generated by mm prepare.",
+             "-- Only the statements for prerequisites that are missing are active."]
+    if "archivelog" in missing:
+        lines += ["-- ARCHIVELOG on RDS = automated backups. In the RDS console set backup retention to 1 day or more (no restart needed)."]
+    lines += ["-- keep archived redo long enough for Replicator to recover from an outage",
+              "EXEC rdsadmin.rdsadmin_util.set_configuration('archivelog retention hours', 24);"]
+    if "supplemental_min" in missing:
+        lines.append("EXEC rdsadmin.rdsadmin_util.alter_supplemental_logging(p_action => 'ADD');")
+    if "supplemental_pk" in missing:
+        lines.append("EXEC rdsadmin.rdsadmin_util.alter_supplemental_logging(p_action => 'ADD', p_type => 'PRIMARY KEY');")
+    if "force_logging" in missing:
+        lines.append("EXEC rdsadmin.rdsadmin_util.force_logging(p_enable => TRUE);")
+    if "sentinel_table" in missing:
+        lines += ["-- Replicator's progress marker",
+                  f'CREATE TABLE {s}."REPLICATOR_SENTINEL" (keycol NUMBER PRIMARY KEY, lastSCN NUMBER);',
+                  f'GRANT SELECT, INSERT, UPDATE ON {s}."REPLICATOR_SENTINEL" TO {user.upper()};']
+    elif "sentinel_writable" in missing:
+        lines += ["-- Replicator writes its progress marker", f'GRANT SELECT, INSERT, UPDATE ON {s}."REPLICATOR_SENTINEL" TO {user.upper()};']
+    lines += ["-- LogMiner access for the migration user (RDS grants SYS objects through rdsadmin):",
+              *[f"EXEC rdsadmin.rdsadmin_util.grant_sys_object('{o}', '{user.upper()}', 'SELECT');"
+                for o in ("V_$LOGMNR_CONTENTS", "V_$LOG", "V_$LOGFILE", "V_$ARCHIVED_LOG", "V_$DATABASE", "V_$TRANSACTION")],
+              f"EXEC rdsadmin.rdsadmin_util.grant_sys_object('DBMS_LOGMNR', '{user.upper()}', 'EXECUTE');",
+              f"GRANT LOGMINING TO {user.upper()};"]
+    return "\n".join(lines) + "\n"
+
+
+def dba_script(st, missing):
+    if os.environ.get("MM_SOURCE_FLAVOR") == "rds":
+        return dba_script_rds(st, missing)
+    s = st["schema"]
+    lines = ["-- Run as SYSDBA (CDB root for multitenant). Generated by mm prepare.",
+             "-- Only the statements for prerequisites that are missing are active."]
+    if "archivelog" in missing:
+        lines += ["-- ARCHIVELOG needs a restart in MOUNT state: plan a maintenance window",
+                  "SHUTDOWN IMMEDIATE;", "STARTUP MOUNT;", "ALTER DATABASE ARCHIVELOG;", "ALTER DATABASE OPEN;"]
+    if "supplemental_min" in missing:
+        lines.append("ALTER DATABASE ADD SUPPLEMENTAL LOG DATA;")
+    if "supplemental_pk" in missing:
+        lines.append("ALTER DATABASE ADD SUPPLEMENTAL LOG DATA (PRIMARY KEY) COLUMNS;")
+    if "force_logging" in missing:
+        lines.append("ALTER DATABASE FORCE LOGGING;")
+    if "sentinel_table" in missing or "sentinel_writable" in missing:
+        user, _, _, _, svc = ora_parts(os.environ["MM_SOURCE_URL"])
+        lines += ["-- Replicator's progress marker, in the application PDB", f"ALTER SESSION SET CONTAINER = {svc.upper()};"]
+        if "sentinel_table" in missing:
+            lines.append(f'CREATE TABLE {s}."REPLICATOR_SENTINEL" (keycol NUMBER PRIMARY KEY, lastSCN NUMBER);')
+        lines.append(f'GRANT SELECT, INSERT, UPDATE ON {s}."REPLICATOR_SENTINEL" TO {user.upper() if user.startswith("c##") else user};')
+    lines += ["-- archive log retention must cover the longest Replicator outage you want to survive"]
+    return "\n".join(lines) + "\n"
+
+
+def cmd_prepare(a):
+    ws = ws_path(); st = state(ws); need("MM_SOURCE_URL", "MM_TARGET_URL")
+    gate(ws, "prepare")
+    log = os.path.join(ws, "logs", f"prepare-{ts()}.log")
+    online = st.get("path") == "online"
+    say("Source checks")
+    chk = source_checks(ws, st, log)
+    ok(f"connected: Oracle {chk['version']}")
+    if not chk["version"].startswith(("19", "21")):
+        warn(f"Oracle {chk['version']} is outside MOLT's supported list (19c, 21c); Replicator needs --allowUnsupportedOracleVersion")
+        st["unsupported_version"] = True
+    keys = ("archivelog", "supplemental_min", "supplemental_pk", "force_logging", "sentinel_table", "sentinel_writable")
+    if not chk["sentinel_table"]:
+        chk["sentinel_writable"] = True   # the CREATE in the DBA script comes with its grant
+    missing = [k for k in keys if not chk[k]]
+    for k in keys:
+        (ok if chk[k] else (bad if online else warn))(f"{k}: {'yes' if chk[k] else 'no'}{'' if chk[k] or online else ' (only needed for online)'}")
+    if missing:
+        open(f"{ws}/schema/source-dba.sql", "w").write(dba_script(st, missing))
+        (bad if online else warn)("DBA script written: schema/source-dba.sql (mm never changes the source)")
+        if online:
+            phase(ws, "prepare", "blocked", "source prerequisites missing: " + ", ".join(missing))
+            die("ask the customer DBA to run schema/source-dba.sql, then rerun mm prepare")
+    say(f"Target: create schema and tables in {target_db()}")
+    exists = crdb(ws, f"SELECT count(*) FROM [SHOW TABLES FROM {target_db()}] WHERE schema_name = '{st['schema'].lower()}'", check=False)
+    n = int((exists.stdout.split() or ["0", "0"])[-1]) if exists.returncode == 0 else 0
+    if n:
+        if not confirm(f"{n} table(s) already exist in {target_db()}.{st['schema'].lower()}. Drop that schema and re-create it?"):
+            die("aborted; target left unchanged")
+        crdb(ws, f"DROP SCHEMA IF EXISTS {st['schema'].lower()} CASCADE;", log=log)
+    crdb(ws, file=f"{ws}/schema/target.sql", log=log)
+    ok("target schema created from schema/target.sql (no FKs or secondary indexes yet, so the load is fast)")
+    st["source_checks"] = chk; save_state(ws, st)
+    phase(ws, "prepare", "done", "source checks + target schema")
+    print(f"  Next: {B}mm load{X}")
+
+
+def load_plan(ws, st):
+    c = json.load(open(f"{ws}/collector/collector-output.json"))
+    sch = st["schema"]
+    nopk = [t["object"].split(".")[1] for t in (c.get("C02_tables_without_pk") or {}).get("tables") or [] if t["object"].startswith(sch + ".")]
+    udt = sorted({u["object"].split(".")[1] for u in (c.get("C04_type_histogram") or {}).get("udt_columns") or [] if u["object"].startswith(sch + ".")})
+    return nopk, [t for t in udt if t not in nopk]
+
+
+def fetch(ws, st, name, extra, log):
+    # truncate-if-exists keeps the converted schema and makes a rerun reload cleanly
+    args = ["molt", "fetch", *molt_common(st), "--table-handling", "truncate-if-exists", "--direct-copy",
+            "--pprof-listen-addr", f"127.0.0.1:{free_port(33000, st['name'] + '-pprof')}", *extra]
+    r = run(args, ws, log=log, check=False)
+    res = {"name": name, "ok": False, "rows": 0, "tables": [], "seconds": r.seconds, "errors": []}
+    for e in molt_events(r.stdout + "\n" + r.stderr):
+        if e.get("event_name") == "fetch.complete":
+            res.update(ok=bool(e.get("success")), rows=e.get("total_rows", 0), tables_success=e.get("tables_success"), tables_failed=e.get("tables_failed"))
+        if "cdc_cursor" in e and not res.get("cdc_cursor"):
+            res["cdc_cursor"] = e["cdc_cursor"]
+        if e.get("level") == "error" and e.get("error") and e.get("table") not in [x[0] for x in res["errors"]]:
+            res["errors"].append((e.get("table"), e["error"][-200:]))
+    return res
+
+
+def sideload(ws, st, table, log, scn=None):
+    """Object-type tables: MOLT can't read them (ORA-21700). Export read-only with osql, serialising
+    each object column to JSON, and COPY into CockroachDB. DBA_ views: the migration user usually has no
+    grant on the type itself, so ALL_TYPE_ATTRS comes back empty."""
+    sch = st["schema"]
+    meta = sqlplus(ws, os.environ["MM_SOURCE_URL"], f"""SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 400
+SELECT c.column_name||'|'||c.data_type||'|'||NVL((SELECT LISTAGG(a.attr_name, ',') WITHIN GROUP (ORDER BY a.attr_no)
+  FROM dba_type_attrs a WHERE a.owner = c.data_type_owner AND a.type_name = c.data_type), '-')
+FROM dba_tab_columns c WHERE c.owner = '{sch}' AND c.table_name = '{table}' ORDER BY c.column_id;""", log=log)
+    cols, exprs = [], []
+    for line in meta.split():
+        name, typ, attrs = line.split("|")
+        cols.append(name.lower())
+        if attrs != "-":
+            exprs.append("JSON_OBJECT(" + ", ".join(f"'{x.lower()}' VALUE t.{name}.{x}" for x in attrs.split(",")) + f") AS {name}")
+        elif typ == "DATE":   # the session default (DD-MON-RR) drops the time and the century
+            exprs.append(f"TO_CHAR(t.{name}, 'YYYY-MM-DD HH24:MI:SS') AS {name}")
+        elif typ.startswith("TIMESTAMP"):
+            tz = " TZH:TZM" if typ.endswith("WITH TIME ZONE") and "LOCAL" not in typ else ""
+            exprs.append(f"TO_CHAR(t.{name}, 'YYYY-MM-DD HH24:MI:SS.FF6{tz}') AS {name}")
+        else:
+            exprs.append(f"t.{name}")
+    out = sqlplus(ws, os.environ["MM_SOURCE_URL"], f"SET MARKUP CSV ON QUOTE ON\nSET HEADING OFF FEEDBACK OFF PAGESIZE 0 LONG 10000000 ARRAYSIZE 5000\n"
+                  f"SELECT {', '.join(exprs)} FROM {sch}.{table}{f' AS OF SCN {scn}' if scn else ''} t;", log=log)
+    import csv as _csv
+    rows = [r for r in _csv.reader(io.StringIO(out)) if r]   # no header: with PAGESIZE n it repeats every n rows
+    lit = lambda v: "NULL" if v == "" else "'" + v.replace("'", "''") + "'"   # Oracle has no empty string: '' is NULL
+    # batched multi-row INSERTs: COPY through the cockroach CLI costs a round trip per row (236 s vs 1.2 s for 32,500 rows)
+    stmts = [f"TRUNCATE {sch.lower()}.{table.lower()};"]
+    for i in range(0, len(rows), 1000):
+        stmts.append(f"INSERT INTO {sch.lower()}.{table.lower()} ({', '.join(cols)}) VALUES "
+                     + ",".join("(" + ",".join(lit(v) for v in r) + ")" for r in rows[i:i + 1000]) + ";")
+    f = os.path.join(ws, "logs", f"sideload-{table.lower()}.sql")
+    open(f, "w").write("\n".join(stmts) + "\n")
+    t0 = time.time()
+    try:
+        crdb(ws, file=f, log=log)
+    finally:
+        os.remove(f)   # contains row data; don't leave it in the workspace
+    return {"name": f"side-load {table}", "ok": True, "rows": len(rows), "tables": [table], "seconds": round(time.time() - t0, 1)}
+
+
+def date_columns(ws, st, log):
+    """{TABLE: {"dates": [COL], "pk": [(COL, is_number)]}} for base tables with an Oracle DATE column that the
+    target holds as a timestamp. MOLT 1.4.3 fetch and verify both read Oracle DATE as a calendar date (finding #13)."""
+    sch = st["schema"]
+    out = sqlplus(ws, os.environ["MM_SOURCE_URL"], f"""SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 400
+SELECT 'D|'||c.table_name||'|'||c.column_name FROM dba_tab_columns c JOIN dba_tables t ON t.owner = c.owner AND t.table_name = c.table_name
+ WHERE c.owner = '{sch}' AND c.data_type = 'DATE' AND c.table_name <> 'REPLICATOR_SENTINEL'
+   AND c.table_name NOT IN (SELECT mview_name FROM dba_mviews WHERE owner = '{sch}') ORDER BY c.table_name, c.column_id;
+SELECT 'K|'||k.table_name||'|'||k.column_name||'|'||tc.data_type FROM dba_constraints p
+  JOIN dba_cons_columns k ON k.owner = p.owner AND k.constraint_name = p.constraint_name
+  JOIN dba_tab_columns tc ON tc.owner = k.owner AND tc.table_name = k.table_name AND tc.column_name = k.column_name
+ WHERE p.owner = '{sch}' AND p.constraint_type = 'P' ORDER BY k.table_name, k.position;""", log=log)
+    r = crdb(ws, f"SELECT upper(table_name), upper(column_name) FROM information_schema.columns WHERE table_schema = '{sch.lower()}' "
+                 "AND data_type LIKE 'timestamp%'", log=log)
+    ts_cols = {tuple(l.split("\t")) for l in r.stdout.splitlines()[1:]}
+    tables, keys = {}, collections.defaultdict(list)
+    for line in out.split():
+        f = line.split("|")
+        if f[0] == "D" and (f[1], f[2]) in ts_cols:
+            tables.setdefault(f[1], {"dates": [], "pk": []})["dates"].append(f[2])
+        elif f[0] == "K":
+            keys[f[1]].append((f[2], f[3] in ("NUMBER", "FLOAT", "INTEGER")))
+    for t in tables:
+        tables[t]["pk"] = keys.get(t, [])
+    return tables
+
+
+def date_repair(ws, st, tables, log, scn=None, since_scn=None):
+    """Put the time of day back on DATE values loaded by MOLT Fetch: export key + full value for rows whose DATE
+    has a time (AS OF the fetch snapshot on the online path, so Replicator continues from the same point) and
+    update the target in batches. Rows at midnight are already right and aren't touched."""
+    import csv as _csv
+    sch, res = st["schema"], []
+    for t, m in sorted(tables.items()):
+        if not m["pk"]:
+            continue
+        t0 = time.time()
+        sel = ", ".join([f't."{k}"' for k, _ in m["pk"]] + [f"TO_CHAR(t.\"{d}\", 'YYYY-MM-DD HH24:MI:SS')" for d in m["dates"]])
+        where = "(" + " OR ".join(f't."{d}" <> TRUNC(t."{d}")' for d in m["dates"]) + ")"
+        if since_scn:   # Replicator truncates DATE too: rows changed since the snapshot (block-level SCN, a superset)
+            where += f" AND ORA_ROWSCN > {since_scn}"
+        out = sqlplus(ws, os.environ["MM_SOURCE_URL"], "SET MARKUP CSV ON QUOTE ON\nSET HEADING OFF FEEDBACK OFF PAGESIZE 0 ARRAYSIZE 5000\n"
+                      f"SELECT {sel} FROM {sch}.\"{t}\"{f' AS OF SCN {scn}' if scn else ''} t WHERE {where};", log=log)
+        rows = [r for r in _csv.reader(io.StringIO(out)) if r]
+        nk = len(m["pk"])
+        def lit(v, num):
+            return "NULL" if v == "" else (v if num and re.fullmatch(r"-?\d*\.?\d+", v) else "'" + v.replace("'", "''") + "'")
+        stmts = []
+        for i in range(0, len(rows), 1000):
+            vals = ",".join("(" + ",".join([lit(r[j], m["pk"][j][1]) for j in range(nk)] + [lit(v, False) for v in r[nk:]]) + ")"
+                            for r in rows[i:i + 1000])
+            names = [f"k{j}" for j in range(nk)] + [f"c{j}" for j in range(len(m["dates"]))]
+            stmts.append(f"UPDATE {sch.lower()}.{t.lower()} AS t SET "
+                         + ", ".join(f"{d.lower()} = v.c{j}::TIMESTAMP" for j, d in enumerate(m["dates"]))
+                         + f" FROM (VALUES {vals}) AS v({', '.join(names)}) WHERE "
+                         + " AND ".join(f"t.{k.lower()} = v.k{j}" for j, (k, _) in enumerate(m["pk"])) + ";")
+        if stmts:
+            f = os.path.join(ws, "logs", f"daterepair-{t.lower()}.sql")
+            open(f, "w").write("\n".join(stmts) + "\n")
+            try:
+                crdb(ws, file=f, log=log)
+            finally:
+                os.remove(f)   # contains row data
+        res.append({"table": t, "columns": m["dates"], "rows": len(rows), "seconds": round(time.time() - t0, 1)})
+    return res
+
+
+def date_check(ws, st, tables, log):
+    """Value-level check MOLT verify can't do for DATE: per column, non-null count, sum of seconds past midnight,
+    min and max. Any lost or shifted time of day changes the sum."""
+    sch = st["schema"]
+    pairs = [(t, d) for t in sorted(tables) for d in tables[t]["dates"]]
+    if not pairs:
+        return []
+    o = sqlplus(ws, os.environ["MM_SOURCE_URL"], "SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 400\n" + "\n".join(
+        f"SELECT '{t}.{d}|'||COUNT(\"{d}\")||'|'||NVL(SUM(TO_NUMBER(TO_CHAR(\"{d}\", 'SSSSS'))), 0)||'|'||"
+        f"NVL(TO_CHAR(MIN(\"{d}\"), 'YYYY-MM-DD HH24:MI:SS'), '-')||'|'||NVL(TO_CHAR(MAX(\"{d}\"), 'YYYY-MM-DD HH24:MI:SS'), '-') FROM {sch}.\"{t}\";"
+        for t, d in pairs), log=log)
+    c = crdb(ws, "; ".join(
+        f"SELECT '{t}.{d}|' || count({d.lower()})::STRING || '|' || COALESCE(sum(extract(epoch FROM {d.lower()}::TIME))::INT8, 0)::STRING || '|' || "
+        f"COALESCE(min({d.lower()})::STRING, '-') || '|' || COALESCE(max({d.lower()})::STRING, '-') FROM {sch.lower()}.{t.lower()}"
+        for t, d in pairs), log=log, fmt="csv")
+    src = {l.split("|")[0]: l.split("|")[1:] for l in o.splitlines() if "|" in l}
+    tgt = {l.split("|")[0]: l.split("|")[1:] for l in c.stdout.splitlines() if "|" in l}
+    out = []
+    for t, d in pairs:
+        a, b = src.get(f"{t}.{d}"), tgt.get(f"{t}.{d}")
+        out.append({"column": f"{t}.{d}", "ok": a == b, "oracle": a, "cockroach": b})
+    return out
+
+
+def cmd_load(a):
+    ws = ws_path(); st = state(ws); need("MM_SOURCE_URL", "MM_TARGET_URL")
+    gate(ws, "load")
+    log = os.path.join(ws, "logs", f"load-{ts()}.log")
+    nopk, udt = load_plan(ws, st)
+    dates = date_columns(ws, st, log)
+    # no-PK tables can't be repaired by key afterwards, so the ones holding DATEs go through the side-load instead
+    nopk_dates = [t for t in nopk if t in dates]
+    nopk = [t for t in nopk if t not in dates]
+    # MOLT finding #18: Fetch pages by primary key and writes DATE key values as literals Oracle rejects (ORA-01861)
+    nopk_dates += [t for t, m in dates.items() if t not in nopk_dates and t not in udt and any(k in m["dates"] for k, _ in m["pk"])]
+    st["sideload"] = sorted(set(udt + nopk_dates))
+    online = st.get("path") == "online"
+    if not online and not confirm("Offline path: has the application stopped writing to Oracle? Writes made after this load starts are not copied."):
+        die("load not started; freeze writes first (or `mm decide online`)")
+    excl = "|".join(["REPLICATOR_SENTINEL"] + nopk + nopk_dates + udt)
+    r = crdb(ws, f"SELECT sum(estimated_row_count) FROM crdb_internal.table_row_statistics s JOIN [SHOW TABLES FROM {target_db()}] t ON t.table_name = s.table_name WHERE t.schema_name = '{st['schema'].lower()}'", check=False)
+    have = (r.stdout.split() or ["", "0"])[-1]
+    if r.returncode == 0 and have not in ("", "NULL", "0"):
+        if not confirm(f"The target already holds ~{have} rows in {st['schema'].lower()}. Truncate those tables and reload?"):
+            die("aborted; target unchanged")
+    say(f"Pass 1: MOLT Fetch, tables with a primary key (excluding {', '.join(nopk + udt) or 'none'})")
+    extra = ["--table-exclusion-filter", excl]
+    extra += ["--oracle-application-users", a.app_users] if a.app_users else []
+    extra += [] if online else ["--ignore-replication-check"]
+    st.pop("scn", None); st.pop("backfill_scn", None); st.pop("scn_choice", None)   # every load is a new snapshot
+    passes = [fetch(ws, st, "MOLT Fetch (PK tables)", extra, log)]
+    if not passes[0]["ok"] and passes[0]["errors"] and all("23505" in e for _, e in passes[0]["errors"]):
+        # MOLT finding #16: under heavy writes Fetch occasionally exports a row twice; the pass truncates and reloads
+        warn("MOLT Fetch exported a duplicate key (" + ", ".join(t or "?" for t, _ in passes[0]["errors"]) + "); retrying the pass once")
+        passes = [fetch(ws, st, "MOLT Fetch (PK tables, retry)", extra, log)]
+    p = passes[0]
+    (ok if p["ok"] else bad)(f"{p['rows']:,} rows in {p['seconds']}s, {p.get('tables_success')} table(s) ok, {p.get('tables_failed')} failed")
+    for t, e in p["errors"]:
+        bad(f"{t}: {e}")
+    if p.get("cdc_cursor"):
+        # a new snapshot starts replication over: checkpoints left from an earlier load of this task would make
+        # `replicate start` resume there and replay old changes into the freshly loaded target
+        crdb(ws, f"DROP DATABASE IF EXISTS {staging_db(st)} CASCADE", log=log, check=False)
+        m = re.search(r"scn=(\d+)", p["cdc_cursor"]); mb = re.search(r"backfillFromSCN=(\d+)", p["cdc_cursor"])
+        st["scn"], st["backfill_scn"] = (m.group(1) if m else None), (mb.group(1) if mb else None)
+        ok(f"snapshot SCN {st['scn']} recorded (replication starts here)")
+    if nopk:
+        say(f"Pass 2: tables without a primary key ({', '.join(nopk)}): single batch, can't replicate or row-verify")
+        q = fetch(ws, st, "MOLT Fetch (no-PK tables)", ["--table-filter", "|".join(nopk), "--skip-pk-check", "--ignore-replication-check"], log)
+        q["tables"] = nopk; passes.append(q)
+        (ok if q["ok"] else bad)(f"{q['rows']:,} rows in {q['seconds']}s")
+    if online and not st.get("scn") and (udt or nopk_dates):
+        # every table went the side-load way (e.g. only DATE-keyed tables), so Fetch recorded no snapshot SCN:
+        # take one now, before exporting, and read the side-loads as of it so replication starts at the same point
+        out = sqlplus(ws, os.environ["MM_SOURCE_URL"], "SET HEADING OFF FEEDBACK OFF PAGESIZE 0\nSELECT 'SCN|'||current_scn FROM v$database;", log=log)
+        m = re.search(r"SCN\|(\d+)", out)
+        if not m:
+            die("couldn't read the current SCN from Oracle (the migration user needs SELECT on V$DATABASE)")
+        st["scn"] = m.group(1); st["backfill_scn"] = None
+        crdb(ws, f"DROP DATABASE IF EXISTS {staging_db(st)} CASCADE", log=log, check=False)   # no stale checkpoint
+        ok(f"snapshot SCN {st['scn']} taken for the side-loaded tables (replication starts here)")
+    for t in udt + nopk_dates:
+        why = "object-type columns serialised to JSON" if t in udt else ("no primary key and DATE columns, exported with full date and time"
+               if t not in [x for x, m in dates.items() if m["pk"]] else "DATE in the primary key (MOLT Fetch can't page it, finding #18)")
+        say(f"Side-load {t}: {why} (read-only osql export -> batched INSERT)" + (f", as of SCN {st['scn']}" if online and st.get("scn") else ""))
+        s = sideload(ws, st, t, log, scn=st.get("scn") if online else None); passes.append(s)
+        ok(f"{s['rows']:,} rows in {s['seconds']}s")
+    repair = {t: m for t, m in dates.items() if t not in udt + nopk_dates}
+    if repair and passes[0]["ok"]:
+        say(f"DATE repair: MOLT Fetch loads Oracle DATE without its time of day; restoring it on {len(repair)} table(s)"
+            + (f" as of SCN {st['scn']}" if online and st.get("scn") else ""))
+        fixed = date_repair(ws, st, repair, log, scn=st.get("scn") if online else None)
+        for x in fixed:
+            ok(f"{x['table']}: {x['rows']:,} row(s) with a time of day restored ({', '.join(x['columns'])}) in {x['seconds']}s")
+        st["date_repair"] = fixed
+    total = sum(x["rows"] for x in passes); secs = sum(x["seconds"] for x in passes)
+    st["load"] = {"passes": passes, "scn": st.get("scn"), "rows": total, "seconds": secs, "finished": ts()}
+    bytes_ = (json.load(open(f"{ws}/collector/collector-output.json")).get("C01_object_inventory") or {}).get("total_application_bytes") or 0
+    if secs > 0 and bytes_:
+        st["measured_rate_mbps"] = round(bytes_ / 1048576 / secs, 2)
+        ok(f"measured load rate {st['measured_rate_mbps']} MB/s (feeds the cut-over estimate)")
+    save_state(ws, st)
+    if not all(x["ok"] for x in passes):
+        phase(ws, "load", "blocked", f"see {os.path.basename(log)}")
+        die(f"a load pass failed; fix and rerun mm load (full log: {log})")
+    phase(ws, "load", "done", f"{total:,} rows; SCN {st.get('scn')}")
+    if online:
+        print(f"  Next: {B}mm replicate start{X}")
+    else:
+        bp(ws, "set-phase", ws, str(PHASE["replicate"]), "--status", "done", "--evidence", "offline path: no replication")
+        print(f"  Next: {B}mm finalize{X}")
+
+
+def staging_db(st):
+    """Replicator's checkpoints live per task, so one task never resumes from another task's position."""
+    return "_repl_" + re.sub("[^a-z0-9]", "_", st["name"].lower())
+
+
+def repl_name(st):
+    return f"mm-repl-{re.sub('[^a-z0-9-]', '-', st['name'].lower())}"
+
+
+def repl_metrics(port=30005):
+    try:
+        txt = urllib.request.urlopen(f"http://localhost:{port}/_/varz", timeout=3).read().decode()
+    except Exception:
+        return None
+    m = {}
+    for line in txt.splitlines():
+        if line.startswith("#"):
+            continue
+        k, _, v = line.rpartition(" ")
+        m[k] = v
+    return m
+
+
+def free_port(start=30005, name=""):
+    """Each task starts probing at a port derived from its own name, so two tasks starting at the same
+    moment don't both find 30005 free and race for it."""
+    import socket, zlib
+    start += zlib.crc32(name.encode()) % 900 if name else 0
+    for port in range(start, start + 200):
+        with socket.socket() as sk:
+            if sk.connect_ex(("127.0.0.1", port)) != 0:
+                return port
+    die("no free local port for a metrics endpoint")
+
+
+def repl_progress(port=None):
+    port = port or state(ws_path()).get("metrics_port") or 30005
+    m = repl_metrics(port) or {}
+    applied = sum(float(v) for k, v in m.items() if k.startswith("core_sweep_mutations_applied_total"))
+    inflight = float(m.get("oraclelogminer_num_inflight_transactions_in_memory", 0) or 0)
+    received = {re.search(r'table="([^"]+)"', k).group(1): int(float(v)) for k, v in m.items()
+                if k.startswith("core_receive_batch_mutations_total") and 'table="' in k}
+    return {"up": bool(m), "applied": int(applied), "inflight": int(inflight), "received": received}
+
+
+def wait_drained(timeout_s=300, port=None):
+    """After the write freeze: nothing in flight and the applied counter stops moving."""
+    last, stable, t0 = None, 0, time.time()
+    while time.time() - t0 < timeout_s:
+        p = repl_progress(port)
+        if not p["up"]:
+            return False
+        stable = stable + 1 if (p["applied"] == last and p["inflight"] == 0) else 0
+        last = p["applied"]
+        if stable >= 3:
+            return p
+        time.sleep(5)
+    return False
+
+
+SCN_TIME_FMT = "YYYY-MM-DD HH24:MI:SS"
+
+
+def ora_value(ws, sql, tag):
+    """One read-only value from Oracle, or None when the query fails (missing grant, SCN out of range)."""
+    out = sqlplus(ws, os.environ["MM_SOURCE_URL"], f"SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 200\n{sql}", check=False)
+    m = re.search(rf"{tag}\|(.*)", out)
+    return m.group(1).strip() if m else None
+
+
+def scn_check(ws, st, scn=None, at=None):
+    """Can Replicator start CDC at this SCN (or at this time)? Read-only checks on the source, in plain English."""
+    checks = []   # (level, message): level is ok, warn or bad
+    if at:
+        if not re.match(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$", at):
+            return {"scn": None, "time": at, "checks": [("bad", "the time must look like 2026-11-03 14:00:00")], "ok": False, "checkpoint": False}
+        at = at.replace("T", " ") + (":00" if len(at) == 16 else "")
+        scn = ora_value(ws, f"SELECT 'V|'||TIMESTAMP_TO_SCN(TO_TIMESTAMP('{at}', '{SCN_TIME_FMT}')) FROM dual;", "V")
+        if not scn or not scn.isdigit():
+            return {"scn": None, "time": at, "ok": False, "checkpoint": False,
+                    "checks": [("bad", f"Oracle can't map {at} to an SCN: it is too old or in the future")]}
+        checks.append(("ok", f"{at} is SCN {scn}"))
+    if not (scn and str(scn).isdigit()):
+        return {"scn": None, "time": at, "checks": [("bad", "the SCN must be a whole number")], "ok": False, "checkpoint": False}
+    scn = str(scn)
+    cur = ora_value(ws, "SELECT 'V|'||current_scn FROM v$database;", "V")
+    if not cur:
+        checks.append(("bad", "couldn't read the current SCN (the migration user needs SELECT on V$DATABASE)"))
+    elif int(scn) > int(cur):
+        checks.append(("bad", f"SCN {scn} is in the future (Oracle is at {cur})"))
+        return {"scn": scn, "time": at, "checks": checks, "ok": False, "checkpoint": False}
+    else:
+        checks.append(("ok", f"SCN {scn} is in the past (Oracle is at {cur})"))
+    when = ora_value(ws, f"SELECT 'V|'||TO_CHAR(SCN_TO_TIMESTAMP({scn}), '{SCN_TIME_FMT}') FROM dual;", "V")
+    if when and not when.startswith("ORA"):
+        at = at or when
+        checks.append(("ok", f"SCN {scn} was at {when}"))
+    else:
+        checks.append(("warn", f"Oracle no longer maps SCN {scn} to a time (older than a few days): check the logs below carefully"))
+    # LogMiner needs every redo record from the SCN to now: online redo or archived logs not yet deleted
+    low = ora_value(ws, "SELECT 'V|'||LEAST(NVL((SELECT MIN(first_change#) FROM v$archived_log WHERE deleted = 'NO' AND status = 'A'), 1e38), "
+                        "(SELECT MIN(first_change#) FROM v$log)) FROM dual;", "V")
+    if not low or not low.replace(".", "").isdigit():
+        checks.append(("warn", "couldn't check the archived logs (needs SELECT on V$ARCHIVED_LOG and V$LOG); ask the DBA to confirm "
+                               f"logs from SCN {scn} onward are still on disk"))
+    elif int(float(low)) <= int(scn):
+        checks.append(("ok", f"redo and archived logs from SCN {scn} to now are available (oldest kept: SCN {int(float(low))})"))
+    else:
+        checks.append(("bad", f"the archived logs before SCN {int(float(low))} are gone, so CDC can't start at {scn}: "
+                              "choose a later SCN, or restore the archived logs (on RDS: rdsadmin archivelog retention hours)"))
+    sup = ora_value(ws, "SELECT 'V|'||supplemental_log_data_min FROM v$database;", "V")
+    if sup in ("YES", "IMPLICIT"):
+        checks.append(("ok", "supplemental logging is on"))
+    else:
+        checks.append(("bad", "supplemental logging is off: run the DBA script from mm prepare first"))
+    chk = crdb(ws, f"SELECT count(*) FROM {staging_db(st)}.public._oracle_checkpoint", check=False)
+    checkpoint = chk.returncode == 0 and (chk.stdout.split() or ["", "0"])[-1] not in ("", "0")
+    if checkpoint:
+        checks.append(("warn", "replication ran before for this task and would resume from its own checkpoint: "
+                               "reset replication to start at this SCN instead"))
+    return {"scn": scn, "time": at, "checks": checks, "ok": not any(l == "bad" for l, _ in checks), "checkpoint": checkpoint}
+
+
+def cmd_scn(a):
+    ws = ws_path(); st = state(ws); need("MM_SOURCE_URL", "MM_TARGET_URL")
+    r = scn_check(ws, st, scn=a.scn, at=a.time)
+    if a.json:
+        return print(json.dumps(r))
+    for level, msg in r["checks"]:
+        {"ok": ok, "warn": warn, "bad": bad}[level](msg)
+    if not r["ok"]:
+        die("CDC can't start at this point yet")
+    print(f"  CDC can start at SCN {r['scn']}: {B}mm replicate start --scn {r['scn']}{' --reset' if r['checkpoint'] else ''}{X}")
+
+
+def choose_start_scn(ws, st, a, log):
+    """`replicate start --scn/--scn-time`: start CDC at a point the user chose instead of the load's snapshot.
+    Used when the data reached CockroachDB another way (an export taken AS OF that SCN, an earlier run) or to
+    restart CDC from a known point. Returns True when a checkpoint must be cleared first."""
+    r = scn_check(ws, st, scn=a.scn, at=a.scn_time)
+    for level, msg in r["checks"]:
+        {"ok": ok, "warn": warn, "bad": bad}[level](msg)
+    if not r["ok"]:
+        die("CDC can't start at this point; see the checks above (mm scn check runs them on their own)")
+    if r["checkpoint"] and not a.reset:
+        die("replication ran before for this task: add --reset to drop its checkpoint and start at the SCN you chose")
+    if st.get("load") is None and not confirm(f"No mm load for this task: is the data on CockroachDB consistent as of SCN {r['scn']} "
+                                              "(for example exported AS OF SCN / FLASHBACK_SCN)? Changes before it are not copied."):
+        die("not started")
+    if st.get("load") is None:
+        phase(ws, "load", "done", f"data loaded outside mm, consistent as of SCN {r['scn']}")
+    if r["checkpoint"]:
+        crdb(ws, f"DROP DATABASE IF EXISTS {staging_db(st)} CASCADE", log=log, check=False)
+        ok("previous replication checkpoint cleared")
+    st["scn"], st["backfill_scn"] = r["scn"], None
+    st["scn_choice"] = {"mode": "time" if a.scn_time else "scn", "requested": a.scn_time or a.scn, "scn": r["scn"], "time": r["time"],
+                        "by": os.environ.get("MM_CONSOLE_USER") or os.environ.get("USER", ""), "at": ts()}
+    save_state(ws, st)
+
+
+def cmd_replicate(a):
+    ws = ws_path(); st = state(ws); need("MM_SOURCE_URL", "MM_TARGET_URL")
+    name = repl_name(st)
+    where = "process" if bg_native() else "container"
+    if a.action == "start":
+        if st.get("path") != "online":
+            die("replication is only for the online path (mm decide online)")
+        if a.scn or a.scn_time:
+            choose_start_scn(ws, st, a, os.path.join(ws, "logs", f"replicate-{ts()}.log"))
+        elif not st.get("scn"):
+            die("no snapshot SCN: run mm load first, or start CDC at an SCN you choose (mm scn check <scn>, then mm replicate start --scn <scn>)")
+        elif (st.get("scn_choice") or {}).get("scn") != st["scn"]:   # keep a chosen SCN's record across stop/resume
+            st["scn_choice"] = {"mode": "automatic", "scn": st["scn"], "at": ts()}
+        gate(ws, "replicate")
+        cdb = os.environ.get("MM_SOURCE_CDB_URL") or os.environ["MM_SOURCE_URL"]
+        args = ["replicator", "oraclelogminer", "--sourceConn", for_container(cdb), "--sourcePDBConn", for_container(os.environ["MM_SOURCE_URL"]),
+                "--sourceSchema", st["schema"], "--targetConn", for_container(os.environ["MM_TARGET_URL"]),
+                "--targetSchema", f"{target_db()}.{st['schema'].lower()}", "--stagingConn", for_container(os.environ["MM_TARGET_URL"]),
+                "--stagingSchema", f"{staging_db(st)}.public", "--stagingCreateSchema"]
+        # each replication gets its own metrics port, so several online migrations can run side by side
+        port = free_port(name=st["name"])
+        st["metrics_port"] = port
+        save_state(ws, st)   # status/cut-over read it, even if the start fails below
+        args += ["--metricsAddr", f":{port}"]
+        # after a crash or a stop, resume from Replicator's own checkpoint: passing --scn again would make a
+        # fresh process replay everything since the load (correct, because applies are upserts, but slow)
+        chk = crdb(ws, f"SELECT count(*) FROM {staging_db(st)}.public._oracle_checkpoint", check=False)
+        resume = chk.returncode == 0 and (chk.stdout.split() or ["", "0"])[-1] not in ("", "0")
+        if resume:
+            say("Resuming from Replicator's checkpoint (not the snapshot SCN)")
+        else:
+            args += ["--scn", st["scn"]] + (["--backfillFromSCN", st["backfill_scn"]] if st.get("backfill_scn") else [])
+        if st.get("unsupported_version"):
+            args += ["--allowUnsupportedOracleVersion"]
+        say(f"Starting MOLT Replicator {'from its checkpoint' if resume else 'from SCN ' + st['scn']} ({where} {name}, metrics :{port})")
+        bg_start(ws, name, args, ports=(port,))
+        # watch the first minute: setup errors (sentinel privileges, LogMiner access) surface after ~20-40 s
+        fatal = re.compile(r"level=error msg=exited|level=fatal|fatal error encountered|failed to initialize sentinel")
+        txt = ""
+        for _ in range(12):
+            time.sleep(5)
+            txt = bg_logs(ws, name)
+            if fatal.search(txt) or "has caught up" in txt or (bg_native() and not bg_status(ws, name)):
+                break
+        if fatal.search(txt):
+            msg = re.findall(r'(?:detail|msg)="([^"]*(?:fatal|failed|ORA-)[^"]*)"', txt)
+            bad((msg[-1] if msg else txt[-400:])[:400])
+            bg_stop(ws, name)
+            if "sentinel" in txt and "ORA-01031" in txt:
+                die("the migration user can't write REPLICATOR_SENTINEL: rerun mm prepare for the DBA script (GRANT ... INSERT, UPDATE)")
+            die(f"replicator exited; full logs: {bg_files(ws, name)[1] if bg_native() else runtime() + ' logs ' + name}")
+        if bg_native() and not bg_status(ws, name):
+            bad(txt[-400:])
+            die(f"replicator exited; full logs: {bg_files(ws, name)[1]}")
+        ok("replicator running" + ("; caught up" if "has caught up" in txt else "; catching up"))
+        phase(ws, "replicate", "done", f"running from SCN {st['scn']}")
+        warn("Don't add FKs or other constraints on the target while replicating: it can drop rows (see lab/oracle/MOLT-FINDINGS.md #9)")
+        st["replicating"] = True; save_state(ws, st)
+        print(f"  Watch it: {B}mm replicate status{X}   Next: {B}mm finalize{X}")
+    elif a.action == "status":
+        print(f"  {where} {name}: {bg_status(ws, name) or 'not running'}")
+        p = repl_progress()
+        if p["up"]:
+            ok(f"{p['applied']:,} changes applied; {p['inflight']} transaction(s) in flight")
+            print("  received by table: " + ", ".join(f"{t} {n:,}" for t, n in sorted(p["received"].items())))
+        txt = bg_logs(ws, name, since_s=600)
+        banner = re.compile(r"UNSUPPORTED|\*{5}|own risk|supported list|Detected version|version gate|obscure|data loss|does not support|supported versions")
+        errs = [e for e in re.findall(r"level=(?:error|warning) msg=\"([^\"]{0,200})", txt) if not banner.search(e)]
+        stuck = re.findall(r'\\"(\w+)\\"\.\\"(\w+)\\": upsert[^\n]*invalid bytea escape sequence', txt)
+        if stuck:   # MOLT finding #17: stalls on this batch forever; rows it rejects are skipped after a restart
+            bad(f"Replicator can't apply RAW values in {', '.join(sorted({t for _, t in stuck}))} (invalid bytea escape, "
+                "MOLT finding #17): replication is stalled and cut-over will be refused. Use the offline path for this schema.")
+        for e in errs[-3:]:
+            warn(e)
+        if not errs:
+            ok("no errors or warnings in the last 10 minutes")
+    elif a.action == "logs":
+        print(bg_logs(ws, name).rstrip()[-20000:] or f"  no output from {name} yet")
+    elif a.action == "stop":
+        bg_stop(ws, name, 30)
+        ok("replicator stopped (checkpoint kept in the staging database; `mm replicate start` resumes)")
+        st["replicating"] = False; save_state(ws, st)
+
+
+def split_finalize(ws):
+    body = open(f"{ws}/schema/finalize.sql").read()
+    head = "\n".join(l for l in body.splitlines() if l.startswith(("CREATE SCHEMA", "SET search_path")))
+    stmts = [s.strip() for s in re.split(r";\s*\n", body) if s.strip() and not s.strip().startswith(("CREATE SCHEMA", "SET search_path"))]
+    now_, later = [], []
+    for s in stmts:
+        core = "\n".join(l for l in s.splitlines() if not l.strip().startswith("--")).strip()
+        if not core:
+            continue
+        (later if re.match(r"(ALTER TABLE .* (ADD CONSTRAINT|VALIDATE)|SELECT setval)", core, re.S) else now_).append(core + ";")
+    return head, now_, later
+
+
+def cmd_finalize(a):
+    ws = ws_path(); st = state(ws); need("MM_TARGET_URL")
+    gate(ws, "finalize")
+    log = os.path.join(ws, "logs", f"finalize-{ts()}.log")
+    head, now_, later = split_finalize(ws)
+    defer = st.get("replicating")
+    todo = now_ if defer else now_ + later
+    f = os.path.join(ws, "schema", "finalize-now.sql")
+    open(f, "w").write(head + "\n" + "\n\n".join(todo) + "\n")
+    say(f"Finalize: {len(now_)} index/default statement(s)" + ("" if defer else f" + {len(later)} FK/sequence statement(s)"))
+    crdb(ws, file=f, log=log)
+    ok("applied")
+    if defer:
+        open(os.path.join(ws, "schema", "finalize-cutover.sql"), "w").write(head + "\n" + "\n\n".join(later) + "\n")
+        warn(f"{len(later)} FK/sequence statement(s) wait for cut-over (schema/finalize-cutover.sql): no target DDL while replicating")
+    st["finalize_deferred"] = later if defer else []
+    save_state(ws, st)
+    phase(ws, "finalize", "done", "schema/finalize-now.sql" + (" (FKs/sequences at cut-over)" if defer else ""))
+    print(f"  Next: {B}mm verify{X}")
+
+
+def counts(ws, st, tables):
+    sch = st["schema"]
+    src = sqlplus(ws, os.environ["MM_SOURCE_URL"], "SET HEADING OFF FEEDBACK OFF PAGESIZE 0\n" +
+                  "\n".join(f"SELECT '{t}|'||COUNT(*) FROM {sch}.{t};" for t in tables))
+    s = {l.split("|")[0]: int(l.split("|")[1]) for l in src.split() if "|" in l}
+    r = crdb(ws, " UNION ALL ".join(f"SELECT '{t}', count(*) FROM {sch.lower()}.{t.lower()}" for t in tables))
+    tgt = {l.split("\t")[0]: int(l.split("\t")[1]) for l in r.stdout.splitlines()[1:] if "\t" in l}
+    return s, tgt
+
+
+def cmd_verify(a):
+    ws = ws_path(); st = state(ws); need("MM_SOURCE_URL", "MM_TARGET_URL")
+    if not a.final:
+        gate(ws, "verify")
+    log = os.path.join(ws, "logs", f"verify-{ts()}.log")
+    if st.get("replicating"):
+        warn("replication is running: rows written in the last seconds show as missing until applied. Final verify happens in mm cutover.")
+    nopk, udt = load_plan(ws, st)
+    udt = sorted(set(udt) | set(st.get("sideload") or []))   # side-loaded tables: row counts + the DATE value check
+    say("MOLT Verify: row-by-row comparison")
+    # MOLT logs a line per mismatching row, and reads every Oracle DATE without its time (finding #13), so on DATE tables
+    # that's a line per row: ~500 MB per run for PAYMENTS, written twice (its own verify-*.log plus ours). Parse the full
+    # output, but keep only MOLT's stdout and the first VERIFY_LOG_ROWS row lines in the task log.
+    vcmd = ["molt", "verify", *molt_common(st), "--log-file", "stdout",
+            "--table-exclusion-filter", "|".join(["REPLICATOR_SENTINEL"] + nopk + udt)]
+    r = run(vcmd, ws, check=False)
+    with open(log, "a") as f:
+        f.write(f"\n### {redact(' '.join(vcmd))}\n{compact_verify_log(redact(r.stdout))}\n{compact_verify_log(redact(r.stderr))}\n")
+    rows, artefacts = [], collections.Counter()
+    dates = date_columns(ws, st, log)
+    for e in molt_events(r.stdout + "\n" + r.stderr):
+        if "num_truth_rows" in e and "finished" in e.get("message", ""):
+            rows.append({"table": e["table_name"].strip('"'), "truth": e["num_truth_rows"], "ok": e["num_success"], "missing": e["num_missing"],
+                         "mismatch": e["num_mismatch"], "extra": e["num_extraneous"], "method": "molt verify (rows)"})
+        elif e.get("message") == "mismatching row value":
+            # MOLT reads Oracle DATE as a calendar date (finding #13): a row whose only differences are DATE columns with the
+            # same day is a read artefact; the DATE value check below decides whether the times are really identical
+            t, sv, tv = e.get("table_name", "").strip('"'), e.get("source_values") or {}, e.get("target_values") or {}
+            dc = set((dates.get(t) or {}).get("dates", []))
+            if sv and all(k in dc and str(tv.get(k, "")).startswith(str(v)) for k, v in sv.items()):
+                artefacts[t] += 1
+    if nopk + udt:
+        say(f"Row counts for tables MOLT can't verify: {', '.join(nopk + udt)}")
+        s, t = counts(ws, st, nopk + udt)
+        for tb in nopk + udt:
+            n, m = s.get(tb, 0), t.get(tb, 0)
+            rows.append({"table": tb, "truth": n, "ok": min(n, m), "missing": max(0, n - m), "mismatch": 0, "extra": max(0, m - n), "method": "row count"})
+    dchk = date_check(ws, st, dates, log) if dates else []
+    if dchk:
+        say("DATE values: count, seconds past midnight, min, max (MOLT verify reads Oracle DATE without its time)")
+        for x in dchk:
+            (ok if x["ok"] else bad)(f"{x['column']:45} " + ("identical" if x["ok"] else f"Oracle {x['oracle']} vs CockroachDB {x['cockroach']}"))
+    bad_dates = [x for x in dchk if not x["ok"]]
+    for x in rows:     # mismatches fully explained by the DATE read, with the DATE values proven identical
+        if x["mismatch"] and artefacts.get(x["table"]) == x["mismatch"] and \
+                all(d["ok"] for d in dchk if d["column"].split(".")[0] == x["table"]):
+            say(f"{x['table']}: all {x['mismatch']:,} MOLT mismatches are DATE values MOLT read without the time; DATE check shows them identical")
+            x.update(ok=x["ok"] + x["mismatch"], date_artefacts=x["mismatch"], mismatch=0, method="molt verify (rows) + DATE value check")
+    bad_rows = [x for x in rows if x["missing"] or x["mismatch"] or x["extra"]]
+    for x in rows:
+        (bad if x in bad_rows else ok)(f"{x['table']:45} {x['ok']:>8,}/{x['truth']:<8,} missing {x['missing']} mismatch {x['mismatch']} extra {x['extra']}  ({x['method']})")
+    summary = f"{len(rows) - len(bad_rows)}/{len(rows)} tables match" + (f"; {len(dchk) - len(bad_dates)}/{len(dchk)} DATE columns identical" if dchk else "")
+    bad_rows += bad_dates
+    st["verify"] = {"ok": not bad_rows and bool(rows), "summary": summary, "tables": rows, "dates": dchk, "at": ts(), "during_replication": bool(st.get("replicating"))}
+    save_state(ws, st)
+    subprocess.run([sys.executable, f"{MM}/assess/report_html.py", ws], capture_output=True)
+    if a.final:
+        return st["verify"]["ok"]
+    if bad_rows and not st.get("replicating"):
+        phase(ws, "verify", "blocked", summary)
+        die(f"{summary}; investigate before cut-over (log: {log})")
+    phase(ws, "verify", "done", summary + (" (during replication; final verify at cut-over)" if st.get("replicating") else ""))
+    print(f"  Next: {B}mm cutover{X}")
+
+
+def cmd_cutover(a):
+    ws = ws_path(); st = state(ws); need("MM_SOURCE_URL", "MM_TARGET_URL")
+    gate(ws, "cutover")
+    online = st.get("path") == "online"
+    log = os.path.join(ws, "logs", f"cutover-{ts()}.log")
+    t0 = time.time()
+    say(f"Cut-over ({st.get('path')}). Each step asks before it runs.")
+    if not confirm("1. Has the application stopped writing to Oracle (write freeze)?"):
+        die("cut-over paused; nothing changed")
+    if online and st.get("replicating"):
+        say("2. Drain replication (no transactions in flight, applied count steady for 15 s)")
+        p = wait_drained()
+        if not p:
+            if not repl_progress(st.get("metrics_port"))["up"]:
+                die("Replicator isn't running (it exited): `mm replicate status` shows why; fix it, `mm replicate start`, then rerun mm cutover")
+            die("replication did not drain within 5 minutes; check `mm replicate status`")
+        # a steady counter can also mean a stalled Replicator: wait until every replicated table has Oracle's row count,
+        # and notice if Oracle itself is still changing (the freeze isn't in place)
+        nopk_, udt_ = load_plan(ws, st)
+        r_ = crdb(ws, f"SELECT upper(table_name) FROM information_schema.tables WHERE table_schema = '{st['schema'].lower()}' AND table_type = 'BASE TABLE'")
+        repl_tables = [t for t in r_.stdout.split()[1:] if t not in nopk_ + udt_ + ["REPLICATOR_SENTINEL"]]
+        prev_src, t1 = None, time.time()
+        while True:
+            s_, t_ = counts(ws, st, repl_tables)
+            diff = {t: (s_.get(t), t_.get(t)) for t in repl_tables if s_.get(t) != t_.get(t)}
+            if not diff:
+                break
+            if prev_src is not None and s_ != prev_src:
+                die("Oracle row counts are still changing during the write freeze ("
+                    + ", ".join(f"{t} {prev_src.get(t)}->{s_.get(t)}" for t in repl_tables if s_.get(t) != prev_src.get(t))
+                    + "): stop the application's writes, then rerun mm cutover (replication is still running)")
+            if time.time() - t1 > 300:
+                die("replication stopped short of Oracle: " + ", ".join(f"{t} Oracle {a:,} vs CockroachDB {b:,}" for t, (a, b) in diff.items())
+                    + "; check `mm replicate status` (writes are still frozen, nothing was switched)")
+            prev_src = s_
+            time.sleep(10)
+        ok(f"drained: {p['applied']:,} changes applied in total; row counts equal on {len(repl_tables)} replicated tables")
+        cmd_replicate(argparse.Namespace(action="stop"))
+    if online:
+        # tables Replicator can't carry safely (no PK -> duplicates, object types -> not replicated)
+        # are reloaded now, while writes are frozen, so they are exact at the switch
+        nopk, udt = load_plan(ws, st)
+        dates = date_columns(ws, st, log)
+        udt += [t for t in nopk if t in dates]          # no-PK tables with DATEs: side-load keeps the time of day
+        udt = sorted(set(udt) | set(st.get("sideload") or []))
+        nopk = [t for t in nopk if t not in dates]
+        if nopk:
+            say(f"2b. Reload tables without a primary key inside the freeze: {', '.join(nopk)}")
+            q = fetch(ws, st, "freeze reload (no-PK)", ["--table-filter", "|".join(nopk), "--skip-pk-check", "--ignore-replication-check"], log)
+            (ok if q["ok"] else bad)(f"{q['rows']:,} rows in {q['seconds']}s")
+            q["ok"] or die("reload failed; writes are still frozen on Oracle, so it's safe to fix and rerun mm cutover")
+        for t in udt:
+            say(f"2c. Reload {t} (side-load) inside the freeze")
+            r2 = sideload(ws, st, t, log); ok(f"{r2['rows']:,} rows in {r2['seconds']}s")
+        repair = {t: m for t, m in dates.items() if t not in udt}
+        # Replicator starts at the backfill SCN (before the snapshot, for transactions open during it) and replays
+        # those changes too, truncating their DATEs again: repair from the earliest SCN it replays
+        since = min(int(x) for x in (st.get("scn"), st.get("backfill_scn")) if x) if st.get("scn") else None
+        if repair and since:
+            say(f"2d. DATE repair: Replicator applies Oracle DATE without its time of day; restoring rows changed since SCN {since}")
+            for x in date_repair(ws, st, repair, log, since_scn=since):
+                ok(f"{x['table']}: {x['rows']:,} row(s) restored in {x['seconds']}s")
+    say("3. Final verify (writes frozen, so every table must match)")
+    ok_final = cmd_verify(argparse.Namespace(final=True))
+    st = state(ws)   # verify and replicate-stop saved their own results; don't overwrite them with a stale copy
+    if not ok_final:
+        bad("final verify found differences: the switch is blocked. Repair (re-run mm load for the table) and rerun mm cutover.")
+        phase(ws, "cutover", "blocked", "final verify failed")
+        sys.exit(1)
+    later = st.get("finalize_deferred") or []
+    if later:
+        say(f"4. Foreign keys and sequences ({len(later)} statements), with live sequence values")
+        c = sqlplus(ws, os.environ["MM_SOURCE_URL"], f"SET HEADING OFF FEEDBACK OFF PAGESIZE 0\nSELECT LOWER(sequence_name)||'|'||(last_number + cache_size) FROM dba_sequences WHERE sequence_owner = '{st['schema']}';")
+        live = dict(l.split("|") for l in c.split() if "|" in l)
+        for n in re.findall(r"setval\('(\w+)'", " ".join(later)):
+            if n not in live:
+                warn(f"live value for {n} not readable; keeping the Diagnose-time value (check it before the app writes)")
+        later = [re.sub(r"setval\('(\w+)', (\d+)", lambda m: f"setval('{m.group(1)}', {live.get(m.group(1), m.group(2))}", s) for s in later]
+        head, _, _ = split_finalize(ws)
+        f = os.path.join(ws, "schema", "finalize-cutover.sql"); open(f, "w").write(head + "\n" + "\n\n".join(later) + "\n")
+        crdb(ws, file=f, log=log); ok("applied")
+    elif not online:
+        c = sqlplus(ws, os.environ["MM_SOURCE_URL"], f"SET HEADING OFF FEEDBACK OFF PAGESIZE 0\nSELECT LOWER(sequence_name)||'|'||(last_number + cache_size) FROM dba_sequences WHERE sequence_owner = '{st['schema']}' AND sequence_name NOT LIKE 'ISEQ$$%';")
+        for l in c.split():
+            if "|" in l:
+                n, v = l.split("|")
+                crdb(ws, f"SET search_path={st['schema'].lower()}; SELECT setval('{n}', {v}, false);", log=log, check=False)
+        ok("sequences set from live Oracle values")
+    mins = round((time.time() - t0) / 60, 1)
+    say(f"5. Switch the application to CockroachDB ({target_db()}, schema {st['schema'].lower()}). Write freeze so far: {mins} min")
+    print("     - point the app's datasource at CockroachDB (search_path or schema-qualified names)\n"
+          "     - smoke-test the top statements from the Diagnose report\n"
+          "     - keep Oracle untouched until mm retire (it is your fallback)")
+    st["cutover"] = {"at": ts(), "freeze_minutes": mins}; save_state(ws, st)
+    phase(ws, "cutover", "done", f"switched; final verify {st['verify']['summary']}; write freeze {mins} min")
+    if online and os.path.exists(app_inv(ws)):
+        say("6. Application: proof on both databases and tuning, now that both hold the same data (doesn't hold the switch)")
+        try:
+            main(["appverify"]); main(["tune", "--apply"])
+        except SystemExit:
+            warn("the application check didn't finish; run mm app from the Application tab")
+    subprocess.run([sys.executable, f"{MM}/assess/report_html.py", ws], capture_output=True)
+    print(f"  After the bake period: {B}mm retire{X}")
+
+
+def cmd_retire(a):
+    ws = ws_path(); st = state(ws); need("MM_SOURCE_URL")
+    gate(ws, "retire")
+    if (st.get("failback") or {}).get("running"):
+        warn("failback is still writing CockroachDB's changes to Oracle: mm failback stop before retiring it")
+    say("Is anything still connected to the old schema?")
+    out = sqlplus(ws, os.environ["MM_SOURCE_URL"], f"SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 300\n"
+                  f"SELECT username||'|'||NVL(program,'?')||'|'||COUNT(*) FROM v$session WHERE username IN ('{st['schema']}') OR schemaname = '{st['schema']}' GROUP BY username, program;")
+    live = [l for l in out.split("\n") if "|" in l]
+    for l in live:
+        warn("still connected: " + l.replace("|", "  "))
+    if not live:
+        ok("no sessions on the old schema")
+    script = (f"-- Run on Oracle after sign-off. Generated by mm retire.\n"
+              f"DROP TABLE {st['schema']}.\"REPLICATOR_SENTINEL\";\n"
+              "-- if supplemental logging was enabled only for this migration:\n"
+              "-- ALTER DATABASE DROP SUPPLEMENTAL LOG DATA (PRIMARY KEY) COLUMNS;\n"
+              "-- drop the migration and collector users once nothing else uses them:\n"
+              "-- DROP USER c##migration_user CASCADE;  DROP USER mm_collect;\n")
+    open(f"{ws}/schema/retire-dba.sql", "w").write(script)
+    ok("cleanup script: schema/retire-dba.sql")
+    if not live and confirm("Mark the migration retired?"):
+        phase(ws, "retire", "done", "no sessions on source; cleanup script handed over")
+        subprocess.run([sys.executable, f"{MM}/assess/report_html.py", ws], capture_output=True)
+        ok("done")
+
+
+# ------------------------------------------------------------------ failback: CockroachDB -> Oracle after cut-over
+# A CockroachDB changefeed per task sends every change on the migrated tables to MOLT Replicator (`replicator start`,
+# the webhook/changefeed server), which applies them to the original Oracle schema, so the application can switch back.
+def fb_name(st):
+    return f"mm-fb-{re.sub('[^a-z0-9-]', '-', st['name'].lower())}"
+
+
+def fb_staging(st):
+    return "_fb_" + re.sub("[^a-z0-9]", "_", st["name"].lower())
+
+
+def fb_oracle_url():
+    """Replicator writes Oracle as MM_FAILBACK_URL if set, else as the migration user (after the failback DBA script)."""
+    return os.environ.get("MM_FAILBACK_URL") or os.environ["MM_SOURCE_URL"]
+
+
+def fb_webhook_host():
+    """The address the CockroachDB nodes use to reach Replicator on this machine."""
+    if os.environ.get("MM_FAILBACK_WEBHOOK_HOST"):
+        return os.environ["MM_FAILBACK_WEBHOOK_HOST"]
+    if urllib.parse.urlparse(os.environ["MM_TARGET_URL"]).hostname in ("localhost", "127.0.0.1"):
+        return "localhost"
+    die("set MM_FAILBACK_WEBHOOK_HOST to an address of this machine that the CockroachDB nodes can reach "
+        "(changefeeds connect to Replicator here, not the other way round)")
+
+
+def fb_plan(ws, st):
+    """Tables carried back, tables that can't be, the Oracle writer and what it's missing."""
+    sch = st["schema"]
+    r = crdb(ws, f"SELECT upper(table_name) FROM information_schema.tables WHERE table_schema = '{sch.lower()}' AND table_type = 'BASE TABLE' ORDER BY 1")
+    on_crdb = [t for t in r.stdout.split()[1:] if t != "REPLICATOR_SENTINEL"]
+    hdr = "SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 300\n"
+    # the writer reports its own privileges (ALL_TAB_PRIVS includes grants through its roles) ...
+    o = sqlplus(ws, fb_oracle_url(), hdr + "SELECT 'USER|'||USER FROM dual;\n"
+                f"SELECT 'PRIV|'||table_name||'|'||privilege FROM all_tab_privs WHERE table_schema = '{sch}' AND privilege IN ('INSERT','UPDATE','DELETE');")
+    # ... and the migration user (SELECT ANY DICTIONARY) reads keys, sequences and triggers
+    o += sqlplus(ws, os.environ["MM_SOURCE_URL"], hdr +
+                 f"SELECT 'PK|'||table_name FROM dba_constraints WHERE owner = '{sch}' AND constraint_type = 'P';\n"
+                 f"SELECT 'SEQ|'||sequence_name FROM dba_sequences WHERE sequence_owner = '{sch}' AND sequence_name NOT LIKE 'ISEQ$$%';\n"
+                 f"SELECT 'TRG|'||table_name||'|'||trigger_name||'|'||status FROM dba_triggers WHERE table_owner = '{sch}';")
+    rows = [l.split("|") for l in o.split("\n") if "|" in l]
+    user = next((x[1] for x in rows if x[0] == "USER"), "?")
+    pk = {x[1] for x in rows if x[0] == "PK"}
+    privs = collections.defaultdict(set)
+    for x in rows:
+        if x[0] == "PRIV":
+            privs[x[1]].add(x[2])
+    nopk, udt = load_plan(ws, st)
+    skip = {t: "no primary key (Replicator applies changes by key)" for t in on_crdb if t not in pk or t in nopk}
+    skip.update({t: "object-type columns (side-loaded; Replicator can't write them back)" for t in set(udt) | set(st.get("sideload") or []) if t in on_crdb})
+    tables = [t for t in on_crdb if t not in skip]
+    missing = [] if user == sch else [t for t in tables if not {"INSERT", "UPDATE", "DELETE"} <= privs.get(t, set())]
+    return {"tables": tables, "skip": skip, "user": user, "missing": missing,
+            "sequences": [x[1] for x in rows if x[0] == "SEQ"], "triggers": [x[1:] for x in rows if x[0] == "TRG"]}
+
+
+def fb_dba_script(ws, st, p):
+    sch, u = st["schema"], p["user"]
+    lines = [f"-- Failback: lets {u} apply CockroachDB changes to {sch} on Oracle. Generated by mm failback plan.",
+             "-- ALTER is for Replicator's sequence/identity sync (keeps post-failback NEXTVAL above replicated keys)."]
+    if u == sch:
+        lines += [f"-- {u} owns the schema: nothing to grant."]
+    else:
+        lines += [f'GRANT SELECT, INSERT, UPDATE, DELETE, ALTER ON {sch}."{t}" TO {u};' for t in p["tables"]]
+        lines += [f'GRANT SELECT, ALTER ON {sch}."{s}" TO {u};' for s in p["sequences"]]
+    if p["triggers"]:
+        lines += ["-- Triggers on these tables fire for every row Replicator applies. Disable the ones that would apply a",
+                  "-- change twice (audit copies, derived totals the application already wrote on CockroachDB):"]
+        lines += [f'-- ALTER TRIGGER {sch}."{t[1]}" DISABLE;   -- on {t[0]}, now {t[2]}' for t in p["triggers"]]
+    f = os.path.join(ws, "schema", "failback-dba.sql")
+    open(f, "w").write("\n".join(lines) + "\n")
+    return f
+
+
+def fb_job(ws, st):
+    """(status, error, high-water lag in seconds or None) of the task's changefeed."""
+    jid = (st.get("failback") or {}).get("job_id")
+    if not jid:
+        return None
+    r = crdb(ws, f"SELECT status, COALESCE(error, ''), CASE WHEN high_water_timestamp IS NULL THEN -1 "
+                 f"ELSE (extract(epoch FROM now())::DECIMAL - high_water_timestamp / 1000000000)::INT END FROM [SHOW CHANGEFEED JOB {jid}]", check=False)
+    line = (r.stdout.splitlines()[1:] or [""])[0].split("\t")
+    if len(line) < 3:
+        return None
+    return line[0], line[1], (None if line[2] == "-1" else int(line[2]))
+
+
+def fb_progress(st):
+    m = repl_metrics((st.get("failback") or {}).get("metrics_port") or 0) or {}
+    applied = {}
+    for k, v in m.items():
+        t = re.search(r'table="([^"]+)"', k)
+        if t and k.startswith(("apply_upserts_total", "apply_deletes_total")):
+            applied[t.group(1)] = applied.get(t.group(1), 0) + int(float(v))
+    return {"up": bool(m), "applied": applied, "errors": int(sum(float(v) for k, v in m.items() if k.startswith("apply_errors_total")))}
+
+
+def fb_dates(ws, st, log):
+    tabs = set((st.get("failback") or {}).get("tables") or [])
+    return {t: m for t, m in date_columns(ws, st, log).items() if t in tabs}
+
+
+def fb_date_repair(ws, st, log):
+    """Replicator 1.5.0 writes Oracle DATE without its time of day (as MOLT does the other way, findings #13/#15).
+    Rows changed on CockroachDB since failback started (MVCC timestamp, so a superset) whose DATE has a time get
+    their DATE values written to Oracle explicitly. Run again until writes stop; exact once CockroachDB is frozen."""
+    import csv as _csv
+    sch, since, res = st["schema"], st["failback"]["since"], []
+    for t, m in sorted(fb_dates(ws, st, log).items()):
+        if not m["pk"]:
+            continue
+        t0 = time.time()
+        sel = ", ".join([k.lower() for k, _ in m["pk"]] + [f"to_char({d.lower()}, 'YYYY-MM-DD HH24:MI:SS')" for d in m["dates"]])
+        where = " OR ".join(f"{d.lower()} <> date_trunc('day', {d.lower()})" for d in m["dates"])
+        r = crdb(ws, f"SELECT {sel} FROM {sch.lower()}.{t.lower()} WHERE crdb_internal_mvcc_timestamp > {since} AND ({where})", log=None, fmt="csv")
+        rows = list(_csv.reader(io.StringIO(r.stdout)))[1:]
+        nk = len(m["pk"])
+        def lit(v, num):
+            return "NULL" if v in ("", "NULL") else (v if num and re.fullmatch(r"-?\d*\.?\d+", v) else "'" + v.replace("'", "''") + "'")
+        stmts = [f'UPDATE {sch}."{t}" SET ' + ", ".join(f'"{d}" = ' + ("NULL" if r_[nk + j] in ("", "NULL") else f"TO_DATE({lit(r_[nk + j], False)}, 'YYYY-MM-DD HH24:MI:SS')")
+                                                    for j, d in enumerate(m["dates"]))
+                 + " WHERE " + " AND ".join(f'"{k}" = {lit(r_[j], num)}' for j, (k, num) in enumerate(m["pk"])) + ";" for r_ in rows]
+        for i in range(0, len(stmts), 2000):
+            sqlplus(ws, fb_oracle_url(), "SET FEEDBACK OFF\n" + "\n".join(stmts[i:i + 2000]) + "\nCOMMIT;")
+        res.append({"table": t, "rows": len(rows), "seconds": round(time.time() - t0, 1)})
+    return res
+
+
+def fb_date_check(ws, st, log):
+    d = fb_dates(ws, st, log)
+    chk = date_check(ws, st, d, log) if d else []
+    for x in chk:
+        (ok if x["ok"] else bad)(f"{x['column']:40} " + ("DATE values identical" if x["ok"] else f"Oracle {x['oracle']} vs CockroachDB {x['cockroach']}"))
+    return chk
+
+
+def fb_sequences(ws, st, log):
+    """Oracle sequences the application uses after switching back must start above what CockroachDB handed out
+    (Replicator only syncs identity/column-linked sequences). Writes schema/failback-sequences.sql for the DBA."""
+    sch = st["schema"]
+    r = crdb(ws, f"SELECT sequence_name FROM information_schema.sequences WHERE sequence_schema = '{sch.lower()}'", log=log)
+    seqs = r.stdout.split()[1:]
+    if not seqs:
+        return None
+    c = crdb(ws, " UNION ALL ".join(f"SELECT '{q}', last_value FROM {sch.lower()}.{q}" for q in seqs), log=log)
+    used = {l.split("\t")[0].upper(): int(l.split("\t")[1]) for l in c.stdout.splitlines()[1:] if "\t" in l}
+    o = sqlplus(ws, os.environ["MM_SOURCE_URL"], "SET HEADING OFF FEEDBACK OFF PAGESIZE 0\n"
+                f"SELECT sequence_name||'|'||last_number FROM dba_sequences WHERE sequence_owner = '{sch}';", log=log)
+    ora = {l.split("|")[0]: int(l.split("|")[1]) for l in o.split() if "|" in l}
+    lines = [f"-- Run on Oracle before the application switches back to it. Generated by mm failback stop {ts()}.",
+             "-- CockroachDB handed out sequence values Oracle doesn't know about; start each above them."]
+    behind = []
+    for q, n in sorted(used.items()):
+        if q in ora and ora[q] <= n:
+            behind.append(q)
+            lines += [f"ALTER SEQUENCE {sch}.\"{q}\" RESTART START WITH {n + 1};   -- Oracle at {ora[q]}, CockroachDB used up to {n}"]
+    if not behind:
+        lines += ["-- nothing to do: every Oracle sequence is already above CockroachDB's values"]
+    f = os.path.join(ws, "schema", "failback-sequences.sql")
+    open(f, "w").write("\n".join(lines) + "\n")
+    return behind
+
+
+def fb_counts(ws, st, tables):
+    s, t = counts(ws, st, tables)
+    diff = []
+    for tb in tables:
+        (ok if s.get(tb) == t.get(tb) else bad)(f"{tb:40} Oracle {s.get(tb, 0):>10,}   CockroachDB {t.get(tb, 0):>10,}")
+        if s.get(tb) != t.get(tb):
+            diff.append(tb)
+    return diff
+
+
+def cmd_failback(a):
+    ws = ws_path(); st = state(ws); need("MM_SOURCE_URL", "MM_TARGET_URL")
+    name, fb = fb_name(st), st.get("failback") or {}
+    where = "process" if bg_native() else "container"
+    log = os.path.join(ws, "logs", f"failback-{ts()}.log")
+    if a.action in ("plan", "start"):
+        if not st.get("cutover") and not a.before_cutover:
+            die("failback keeps Oracle in step with CockroachDB after the switch: run mm cutover first")
+        if a.action == "start" and fb.get("running"):
+            die(f"failback is already running (changefeed {fb.get('job_id')}); mm failback status | stop")
+        say("Failback plan: CockroachDB changefeed -> MOLT Replicator -> Oracle " + st["schema"])
+        p = fb_plan(ws, st)
+        ok(f"{len(p['tables'])} table(s) carried back: {', '.join(p['tables']) or 'none'}")
+        for t, why in sorted(p["skip"].items()):
+            warn(f"{t} is not carried back: {why}. Copy it at failback time (Oracle keeps its pre-cut-over rows).")
+        f = fb_dba_script(ws, st, p)
+        ok(f"Oracle writer: {p['user']}" + (" (schema owner)" if p["user"] == st["schema"] else ""))
+        if p["missing"]:
+            bad(f"{p['user']} can't INSERT/UPDATE/DELETE {len(p['missing'])} table(s) ({', '.join(p['missing'][:5])}): "
+                f"have the DBA run schema/failback-dba.sql, or set MM_FAILBACK_URL to a user that can")
+        for t in p["triggers"]:
+            warn(f"Oracle trigger {t[1]} on {t[0]} ({t[2]}) fires for every applied row: see schema/failback-dba.sql")
+        rf = crdb(ws, "SHOW CLUSTER SETTING kv.rangefeed.enabled", check=False)
+        rf_on = rf.returncode == 0 and rf.stdout.split()[-1:] == ["t"]
+        (ok if rf_on else warn)("kv.rangefeed.enabled " + ("is on" if rf_on else "is off: mm failback start turns it on (needs admin)"))
+        print(f"  DBA script: {f}\n  Webhook host for the changefeed: {os.environ.get('MM_FAILBACK_WEBHOOK_HOST') or '(derived at start)'}\n"
+              "  Changes made on CockroachDB before mm failback start are not carried back (start it at the switch, or use --cursor).")
+        if a.action == "plan":
+            return
+        if p["missing"]:
+            die("Oracle writer lacks privileges (see above); nothing started")
+        if not p["tables"]:
+            die("no table can be carried back")
+        if not rf_on:
+            crdb(ws, "SET CLUSTER SETTING kv.rangefeed.enabled = true", log=log)
+            ok("kv.rangefeed.enabled turned on (changefeeds need it)")
+        host = fb_webhook_host()
+        port = free_port(31005, st["name"] + "-fb")
+        mport = free_port(31505, st["name"] + "-fbm")
+        fdir = os.path.join(ws, "failback"); os.makedirs(fdir, exist_ok=True)
+        stg = fb_staging(st)
+        crdb(ws, f"CREATE DATABASE IF NOT EXISTS {stg}", log=log)
+        # only a changefeed holding a token signed by this task's key may write to Oracle through Replicator
+        key, pub, tok = (os.path.join(fdir, x) for x in ("ec.key", "ec.pub", "token.jwt"))
+        if not os.path.exists(key):
+            run(["openssl", "ecparam", "-out", key, "-genkey", "-name", "prime256v1"], ws, log=log, quiet=True)
+            run(["openssl", "ec", "-in", key, "-pubout", "-out", pub], ws, log=log, quiet=True)
+            os.chmod(key, 0o600)
+        run(["replicator", "make-jwt", "-k", key, "-a", f"{st['schema']}", "-a", f"{st['schema']}.public", "-o", tok], ws, log=log, quiet=True)
+        os.chmod(tok, 0o600)
+        ora = for_container(fb_oracle_url())
+        args = ["replicator", "start", "--bindAddr", f":{port}", "--tlsSelfSigned", "--metricsAddr", f":{mport}",
+                "--targetConn", ora, "--stagingConn", for_container(os.environ["MM_TARGET_URL"]),
+                "--stagingSchema", f"{stg}.public", "--stagingCreateSchema"]
+        say(f"Starting MOLT Replicator for failback ({where} {name}, webhook :{port}, metrics :{mport})")
+        bg_start(ws, name, args, ports=(port, mport), log=log)
+        fatal = re.compile(r"level=fatal|level=error msg=exited|fatal error encountered")
+        for _ in range(24):
+            time.sleep(5)
+            txt = bg_logs(ws, name)
+            if fatal.search(txt) or repl_metrics(mport) or (bg_native() and not bg_status(ws, name)):
+                break
+        if fatal.search(txt) or not repl_metrics(mport):
+            msg = re.findall(r'(?:error|msg)="([^"]{0,300})"', txt)
+            bad((msg[-1] if msg else txt[-400:])[:400])
+            bg_rm(ws, name)
+            die("replicator didn't start (log above); nothing is replicating")
+        pk = open(pub).read().strip().replace("'", "''")
+        crdb(ws, f"INSERT INTO {stg}.public.jwt_public_keys (public_key) SELECT '{pk}' "
+                 f"WHERE NOT EXISTS (SELECT 1 FROM {stg}.public.jwt_public_keys WHERE public_key = '{pk}')", log=log)
+        bg_signal(ws, name, "HUP")   # reload the keys now, not in a minute
+        db, sch = target_db(), st["schema"].lower()
+        opts = ["updated", "resolved = '1s'", "min_checkpoint_frequency = '1s'",
+                f"webhook_auth_header = 'Bearer {open(tok).read().strip()}'",
+                "webhook_sink_config = '{\"Flush\": {\"Messages\": 1000, \"Frequency\": \"1s\"}, \"Retry\": {\"Max\": \"inf\"}}'"]
+        opts += [f"cursor = '{a.cursor}'"] if a.cursor else ["initial_scan = 'no'"]
+        sql = (f"CREATE CHANGEFEED FOR TABLE {', '.join(f'{db}.{sch}.{t.lower()}' for t in p['tables'])} "
+               f"INTO 'webhook-https://{host}:{port}/{st['schema']}?insecure_tls_skip_verify=true' WITH {', '.join(opts)}")
+        # the DATE repair looks at rows changed since the FIRST failback start: earlier runs truncated DATEs too
+        since = fb.get("since") or (crdb(ws, "SELECT cluster_logical_timestamp()").stdout.split() or ["", "0"])[-1]
+        r = crdb(ws, sql, check=False)
+        with open(log, "a") as fh:
+            fh.write(f"\n### CREATE CHANGEFEED ... (token redacted)\n{r.stdout}\n{r.stderr}\n")
+        jid = next((l.strip() for l in r.stdout.splitlines() if l.strip().isdigit()), None)
+        if r.returncode != 0 or not jid:
+            bg_stop(ws, name, 10)
+            die("couldn't create the changefeed: " + (r.stderr or r.stdout).strip()[-400:] +
+                ("\n  (changefeeds need an Enterprise license on this cluster)" if "license" in (r.stderr or "").lower() else ""))
+        st["failback"] = {"running": True, "job_id": jid, "port": port, "metrics_port": mport, "host": host, "tables": p["tables"],
+                          "skipped": p["skip"], "started": ts(), "writer": p["user"], "since": since}
+        save_state(ws, st)
+        ok(f"changefeed {jid} -> https://{host}:{port}/{st['schema']} ({len(p['tables'])} tables)")
+        time.sleep(10)
+        j = fb_job(ws, st)
+        if j and j[0] in ("failed", "canceled"):
+            die(f"changefeed {j[0]}: {j[1]}")
+        ok("failback running: every change on CockroachDB is applied to Oracle " + st["schema"]
+           + (f"; changefeed high-water {j[2]}s behind" if j and j[2] is not None else ""))
+        print(f"  Watch it: {B}mm failback status{X}   Turn off: {B}mm failback stop{X}")
+    elif a.action == "logs":
+        print(bg_logs(ws, name).rstrip()[-20000:] or f"  no output from {name} yet")
+    elif a.action == "status":
+        if not fb:
+            die("failback was never started for this task (mm failback plan | start)")
+        print(f"  replicator {where} {name}: {bg_status(ws, name, all_=True) or 'not running'}")
+        j = fb_job(ws, st)
+        if j:
+            (ok if j[0] == "running" else bad)(f"changefeed {fb['job_id']}: {j[0]}" + (f", lag {j[2]}s" if j[2] is not None else ", no high-water yet")
+                                              + (f"; error: {j[1][:300]}" if j[1] else ""))
+        pr = fb_progress(st)
+        if pr["up"]:
+            tot = sum(pr["applied"].values())
+            (ok if not pr["errors"] else bad)(f"{tot:,} row change(s) applied to Oracle since the replicator started; {pr['errors']} apply error(s)")
+            if pr["applied"]:
+                print("  applied by table: " + ", ".join(f"{t} {n:,}" for t, n in sorted(pr["applied"].items())))
+        elif fb.get("running"):
+            bad(f"replicator metrics unreachable: the {where} isn't running")
+        errs = re.findall(r"level=(?:error|warning) msg=\"([^\"]{0,240})", bg_logs(ws, name, since_s=600))
+        for e in errs[-3:]:
+            warn(e)
+        if not errs and fb.get("running"):
+            ok("no replicator errors or warnings in the last 10 minutes")
+        if not a.no_counts:
+            say("Row counts, Oracle vs CockroachDB (writes still in flight show as differences for a few seconds)")
+            diff = fb_counts(ws, st, fb["tables"])
+            dchk = fb_date_check(ws, st, log)
+            dbad = [x["column"] for x in dchk if not x["ok"]]
+            st = state(ws); st["failback"]["last_check"] = {"at": ts(), "differ": diff, "dates_differ": dbad, "lag": j[2] if j else None}; save_state(ws, st)
+            (ok if not diff else warn)(f"{len(fb['tables']) - len(diff)}/{len(fb['tables'])} tables have the same row count")
+            if dbad:
+                warn(f"{len(dbad)} DATE column(s) differ: Replicator drops the time of day on Oracle DATE; `mm failback repair` restores it")
+        for t in sorted(fb.get("skipped") or {}):
+            warn(f"{t} is not carried back ({fb['skipped'][t]})")
+    elif a.action == "repair":
+        if not fb.get("since"):
+            die("failback was never started for this task")
+        say("DATE repair on Oracle: rows changed on CockroachDB since failback started")
+        for x in fb_date_repair(ws, st, log):
+            ok(f"{x['table']}: {x['rows']:,} row(s) with a time of day written in {x['seconds']}s")
+        bad_ = [x for x in fb_date_check(ws, st, log) if not x["ok"]]
+        if bad_ and fb.get("running"):
+            warn("still different: rows written on CockroachDB during the repair; run it again (exact once writes stop)")
+        elif bad_:
+            die("DATE values still differ after the repair (see above)")
+    elif a.action == "stop":
+        if fb.get("running") and not a.no_drain:
+            say("Drain: waiting until the changefeed is caught up and Oracle stops changing (freeze CockroachDB writes first to switch back)")
+            last, stable, t0 = None, 0, time.time()
+            while time.time() - t0 < 180:
+                j, pr = fb_job(ws, st), fb_progress(st)
+                tot = sum(pr["applied"].values())
+                stable = stable + 1 if (j and j[2] is not None and j[2] <= 15 and tot == last) else 0
+                last = tot
+                if stable >= 3:
+                    break
+                time.sleep(5)
+            (ok if stable >= 3 else warn)("drained" if stable >= 3 else "not drained within 3 minutes; stopping anyway")
+            for x in fb_date_repair(ws, st, log):
+                ok(f"DATE repair {x['table']}: {x['rows']:,} row(s)")
+            diff = fb_counts(ws, st, fb["tables"])
+            dbad = [x for x in fb_date_check(ws, st, log) if not x["ok"]]
+            (ok if not diff and not dbad else bad)("Oracle matches CockroachDB (row counts, DATE values)" if not diff and not dbad
+                                                   else "Oracle differs from CockroachDB (above): don't switch back before fixing it")
+            behind = fb_sequences(ws, st, log)
+            if behind:
+                warn(f"{len(behind)} Oracle sequence(s) are behind CockroachDB ({', '.join(behind)}): "
+                     "run schema/failback-sequences.sql on Oracle before the application writes there")
+        if fb.get("job_id"):
+            crdb(ws, f"CANCEL JOB {fb['job_id']}", check=False, log=log)
+        bg_stop(ws, name, 30)
+        bg_rm(ws, name)
+        if a.drop_staging:
+            crdb(ws, f"DROP DATABASE IF EXISTS {fb_staging(st)} CASCADE", check=False, log=log)
+        st.setdefault("failback", {})["running"] = False
+        st["failback"]["stopped"] = ts(); save_state(ws, st)
+        ok(f"failback stopped: changefeed {fb.get('job_id') or '-'} canceled, replicator removed"
+           + ("; staging dropped" if a.drop_staging else f"; staging kept in {fb_staging(st)}"))
+        warn("from now on Oracle no longer receives CockroachDB's changes; mm failback start begins again from that moment")
+
+
+def cmd_status(a):
+    ws = ws_path()
+    print(bp(ws, "status", ws).stdout)
+    st = state(ws)
+    if st.get("path"):
+        sc = st.get("scn_choice") or {}
+        print(f"path: {st['path']}   snapshot SCN: {st.get('scn', '-')}" + (f" ({sc['mode']}{', ' + sc['time'] if sc.get('time') else ''})" if sc else "")
+              + f"   replicating: {st.get('replicating', False)}")
+
+
+# ------------------------------------------------------------------ application layer
+def app_python():
+    """The app tools need python-oracledb and psycopg; MM_PYTHON, the app image's venv, the install/lab venvs, then this interpreter."""
+    for c in (os.environ.get("MM_PYTHON"), "/opt/venv/bin/python" if IN_TOOLBOX else None, os.path.expanduser("~/.mm/venv/bin/python"),
+              os.path.expanduser("~/.mm-lab/venv/bin/python"), sys.executable):
+        if c and os.path.exists(c):
+            return c
+    return sys.executable
+
+
+def app_source_url():
+    # statements are run on Oracle as a user that can read (and, in a rolled-back transaction, write) the schema
+    return os.environ.get("MM_APP_SOURCE_URL") or os.environ["MM_SOURCE_URL"]
+
+
+def app_step(ws, script, *args, log=None):
+    cmd = [app_python(), f"{MM}/app/{script}", *args]
+    print(f"  {D}$ {' '.join(shlex.quote(x) if '@' not in x else '<url>' for x in cmd[1:])}{X}")
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if log:
+        with open(log, "a") as f:
+            f.write(f"### {script} {' '.join(args[:1])}\n{r.stdout}\n{r.stderr}\n")
+    if r.returncode != 0:
+        die(f"{script}: " + (r.stderr.strip().splitlines() or ["failed"])[-1])
+    return json.loads(r.stdout)
+
+
+def app_inv(ws):
+    return os.path.join(ws, "app", "app-inventory.json")
+
+
+def cmd_appscan(a):
+    ws = ws_path(); st = state(ws)
+    roots = a.roots or st.get("app_roots")
+    if not roots:
+        die("which application source? mm appscan <dir> [<dir> ...]")
+    roots = [os.path.abspath(r) for r in roots]
+    log = os.path.join(ws, "logs", f"app-{ts()}.log")
+    say(f"Application scan: {', '.join(roots)} (read-only; code stays on this machine)")
+    args = [*roots, "--out", os.path.join(ws, "app"), "--name", st["name"]]
+    if os.path.exists(f"{ws}/collector/collector-output.json"):
+        args += ["--collector", f"{ws}/collector/collector-output.json"]
+    if os.path.exists(f"{ws}/schema/source.sql"):
+        args += ["--schema-sql", f"{ws}/schema/source.sql"]
+    r = app_step(ws, "appscan.py", *args, log=log)
+    ok(f"{r['distinct_statements']} distinct statements in {r['files']} files: app code {r['code']}, scripts {r['scripts']}; "
+       f"{r['auto_converted']} auto-converted; estimate {r['hours']} h (app/app-report.md)")
+    st["app_roots"] = roots; st.setdefault("app", {})["scan"] = r; save_state(ws, st)
+
+
+def cmd_appconvert(a):
+    ws = ws_path(); st = state(ws); need("MM_TARGET_URL")
+    log = os.path.join(ws, "logs", f"app-{ts()}.log")
+    say("Compile check: every statement through CockroachDB's parser + function list")
+    app_step(ws, "prove.py", "compile", app_inv(ws), "--target", os.environ["MM_TARGET_URL"], log=log)
+    chk = subprocess.run([app_python(), f"{MM}/app/aiconvert.py", "--check"], capture_output=True, text=True)
+    ai_ok = chk.returncode == 0
+    if not a.no_ai and not ai_ok:
+        warn("AI is off (optional: MM_AI_CMD, ANTHROPIC_API_KEY or Claude Code; MM_AI_OFF=1 keeps it off). "
+             "Medium/Hard statements stay listed for conversion; rule rewrites, the proof and tuning still run")
+    if not a.no_ai and ai_ok:
+        say(f"AI conversion via {json.loads(chk.stdout)['provider']} (literals that look like data are masked; answers count only once proven)")
+        args = [app_inv(ws), "--limit", str(a.limit)] + (["--only", a.only] if a.only else [])
+        if os.path.exists(f"{ws}/schema/target.sql"):
+            args += ["--schema", f"{ws}/schema/target.sql"]
+        r = app_step(ws, "aiconvert.py", *args, log=log)
+        ok(f"{r['converted']} converted, {r['manual']} need application changes (of {r['asked']})")
+        st.setdefault("app", {})["ai"] = r
+        c = app_step(ws, "prove.py", "compile", app_inv(ws), "--target", os.environ["MM_TARGET_URL"], log=log)
+        ok(f"{c['ai_compile']} AI conversions compile; {c['rewrites_compile']}/{c['rewrites']} rule rewrites compile")
+    save_state(ws, st)
+    if a.verify:
+        main(["appverify"])
+
+
+def cmd_appverify(a):
+    ws = ws_path(); st = state(ws); need("MM_SOURCE_URL", "MM_TARGET_URL")
+    log = os.path.join(ws, "logs", f"app-{ts()}.log")
+    tgt, src, sch = os.environ["MM_TARGET_URL"], app_source_url(), st["schema"]
+    # the proof compares results, so both sides must hold the same data: refuse if Oracle has moved on
+    r_ = crdb(ws, f"SELECT upper(table_name) FROM information_schema.tables WHERE table_schema = '{sch.lower()}' AND table_type = 'BASE TABLE'")
+    tables = [t for t in r_.stdout.split()[1:] if t != "REPLICATOR_SENTINEL"]
+    s_, t_ = counts(ws, st, tables)
+    moved = {t: (s_.get(t), t_.get(t)) for t in tables if s_.get(t) != t_.get(t)}
+    if moved and not st.get("replicating"):
+        die("Oracle and CockroachDB no longer hold the same data (" + ", ".join(f"{t} {a:,} vs {b:,}" for t, (a, b) in list(moved.items())[:4])
+            + "): the proof would compare different data. Run it right after Validate, or reload (mm load) first.")
+    if moved:
+        warn("replication is running: statements over rows written in the last seconds can differ")
+    say("Equivalence: original on Oracle vs converted on CockroachDB, same data, binds sampled from it")
+    app_step(ws, "prove.py", "equivalence", app_inv(ws), "--source", src, "--target", tgt, "--schema", sch, log=log)
+    v = app_step(ws, "prove.py", "apply-views", app_inv(ws), "--target", tgt, "--schema", sch, log=log)
+    for x in v if isinstance(v, list) else []:
+        (ok if x["created"] else warn)(f"view {x['view']}: " + (f"created ({x['converted']} conversion, proven)" if x["created"] else f"not created: {x['why']}"))
+    if any(x["created"] for x in v if isinstance(v, list)):   # statements that read those views can be proven now
+        app_step(ws, "prove.py", "equivalence", app_inv(ws), "--source", src, "--target", tgt, "--schema", sch, log=log)
+    inv = json.load(open(app_inv(ws)))
+    work = {}
+    for it in inv["items"]:
+        if it.get("proof"):
+            work.setdefault((it["source"], it["fingerprint"]), it)
+    by = collections.Counter(it["proof"]["status"] for it in work.values())
+    ok(f"{by.get('match', 0)}/{len(work)} statements proven equivalent; {by.get('manual', 0)} need application changes" + (f"; {by['skipped']} not proven (Oracle user lacks privileges)" if by.get('skipped') else "")
+       + (f"; {by['unconverted']} not converted yet" if by.get('unconverted') else ""))
+    for it in work.values():
+        if it["proof"]["status"] not in ("match", "manual", "skipped", "unconverted"):
+            bad(f"{it['file']}:{it['line']} {it['proof']['status']}: {it['proof']['detail']}")
+    st.setdefault("app", {})["proof"] = dict(by, statements=len(work)); save_state(ws, st)
+    return by
+
+
+def cmd_tune(a):
+    ws = ws_path(); st = state(ws); need("MM_TARGET_URL")
+    log = os.path.join(ws, "logs", f"app-{ts()}.log")
+    args = [app_inv(ws), "--target", os.environ["MM_TARGET_URL"], "--schema", st["schema"].lower(),
+            "--source", app_source_url()]
+    if a.vcpus:
+        args += ["--vcpus", str(a.vcpus)]
+    if a.apply:
+        args += ["--apply"]
+    say("Tuning from the application's proven statements: EXPLAIN, indexes, before/after latency, decisions")
+    r = app_step(ws, "tune.py", *args, log=log)
+    for t, k, applied in r["indexes"]:
+        (ok if applied else say)(f"index {t} ({k}): {'created' if applied else 'proposed / held back'}")
+    for d, text, how in r["decisions"]:
+        (ok if how == "applied" else warn if how == "app" else say)(f"{d} {text}: {how if how != 'app' else 'change in the application'}")
+    for at, b, af in r["faster"]:
+        ok(f"{at}: {b} ms -> {af} ms")
+    st.setdefault("app", {})["tune"] = {"indexes": len(r["indexes"]), "decisions": r["decisions"], "faster": len(r["faster"])}
+    save_state(ws, st)
+    print(f"  Report: {ws}/app/tune-report.md   SQL: {ws}/app/tune.sql")
+
+
+def cmd_app(a):
+    """The application layer in one go: scan (or use an uploaded code report), convert, prove, tune."""
+    ws = ws_path(); st = state(ws)
+    if not (a.roots or st.get("app_roots")) and os.path.exists(os.path.join(ws, "app", "uploaded-report.json")):
+        inv = json.load(open(app_inv(ws)))
+        say(f"Using the uploaded code report: {inv['summary']['unique']} statements for schema {st['schema']} "
+            f"(scanned at the customer on {inv.get('scanned_at', '?')})")
+        if os.path.exists(f"{ws}/schema/source.sql") and not any(i["kind"] == "view" for i in inv["items"]):
+            # the schema's views are SQL the database runs for the application: convert and prove them too
+            sys.path.insert(0, f"{MM}/app")
+            import appscan
+            views = appscan.scan([], st["name"], schema_sql=f"{ws}/schema/source.sql")["items"]
+            if views:
+                inv["items"] = views + inv["items"]
+                json.dump(inv, open(app_inv(ws), "w"), indent=1)
+                ok(f"{len(views)} view(s) from the exported schema added: {', '.join(v['object'] for v in views)}")
+        st.setdefault("app", {})["scan"] = {"distinct_statements": inv["summary"]["unique"], "files": inv.get("files"),
+                                            "code": inv["summary"]["code"], "hours": inv["summary"]["hours"], "from_report": True}
+        save_state(ws, st)
+    else:
+        main(["appscan", *(a.roots or [])])
+    main(["appconvert"] + (["--no-ai"] if a.no_ai else []))
+    if state(ws).get("replicating"):
+        # live writes make results drift while replication runs: prove and tune on the frozen, identical data
+        say("Replication is running: the proof on both databases and the tuning run at the end of mm cutover, on identical data")
+        return
+    main(["appverify"])
+    main(["tune", "--apply"] + (["--vcpus", str(a.vcpus)] if a.vcpus else []))
+
+
+def auto_decision(ws, st, phase_name, decision, why):
+    st.setdefault("auto_decisions", []).append({"at": ts(), "phase": phase_name, "decision": decision, "why": why})
+    save_state(ws, st)
+    with open(os.path.join(ws, "DECISIONS.md"), "a") as f:
+        f.write(f"- **{phase_name}**: {decision}. {why} ({ts()})\n")
+    ok(f"decided: {decision} ({why})")
+
+
+def cmd_auto(a):
+    """One button: every phase in order, deciding what the evidence supports and stopping only at gates that need a person."""
+    import yaml
+    ws = ws_path()
+    if a.app:
+        st = state(ws); st["app_roots"] = [os.path.abspath(r) for r in a.app]; save_state(ws, st)
+    use_report = a.app_report and os.path.exists(os.path.join(ws, "app", "uploaded-report.json"))
+    for _ in range(20):
+        st = state(ws)
+        b = yaml.safe_load(open(os.path.join(ws, "blueprint.yaml")))
+        todo = next((s for s in b["status"] if s["status"] != "done"), None)
+        name = todo["name"] if todo else None
+        if name in (None, "cutover", "retire"):
+            break
+        say(f"{B}[auto]{X} phase {todo['phase']} {name}")
+        if name == "design":
+            rec = st.get("recommended_path") or "offline"
+            lo = json.load(open(f"{ws}/leftovers/leftovers.json")).get("path", {}) if os.path.exists(f"{ws}/leftovers/leftovers.json") else {}
+            auto_decision(ws, st, "design", f"{rec} path", lo.get("reason") or "Diagnose recommendation")
+            main(["decide", rec])
+        elif name == "load" and st.get("path") != "online" and not (a.writes_frozen or os.environ.get("MM_YES") == "1"):
+            warn("gate: the offline path copies a frozen source. Stop application writes to Oracle, then run `mm auto --writes-frozen`.")
+            return
+        elif name == "replicate" and st.get("path") == "online":
+            main(["replicate", "start"])
+            if not state(ws).get("replicating"):
+                return
+        else:
+            btn = dict(NEXT).get(name)
+            if not btn:
+                break
+            if name == "load":
+                os.environ["MM_YES"] = "1"
+            main(btn.split())
+    st = state(ws)
+    if st.get("app_roots") or use_report:
+        say(f"{B}[auto]{X} application: {'uploaded code report' if use_report and not st.get('app_roots') else 'scan'}, convert, prove, tune")
+        main(["app"] + (["--no-ai"] if a.no_ai else []) + (["--vcpus", str(a.vcpus)] if a.vcpus else []))
+        auto_decision(ws, state(ws), "application", "database-side tuning applied; application changes listed",
+                      "every index and setting came from statements proven equivalent (app/tune-report.md)")
+    st = state(ws)
+    print()
+    say(f"{B}Stopped at the cut-over gate{X}: that step needs a person.")
+    for d in st.get("auto_decisions", [])[-6:]:
+        print(f"  - {d['phase']}: {d['decision']}")
+    if st.get("app", {}).get("proof"):
+        p = st["app"]["proof"]
+        print(f"  - application: {p.get('match', 0)}/{p['statements']} statements proven, {p.get('manual', 0)} application changes "
+              f"(app/tune-report.md lists them)")
+    print(f"  Decisions: {ws}/DECISIONS.md   Report: mm report   Then: {B}mm cutover{X}")
+
+
+NEXT = [("collect", "diagnose"), ("assess", "diagnose"), ("design", None), ("convert", "convert"), ("prepare", "prepare"),
+        ("load", "load"), ("replicate", "replicate start"), ("finalize", "finalize"), ("verify", "verify"), ("cutover", "cutover"), ("retire", "retire")]
+
+
+def cmd_next(a):
+    import yaml
+    ws = ws_path()
+    b = yaml.safe_load(open(os.path.join(ws, "blueprint.yaml")))
+    todo = next((s for s in b["status"] if s["status"] != "done"), None)
+    if not todo:
+        return ok("every phase is done")
+    btn = dict(NEXT).get(todo["name"])
+    if btn is None:
+        st = state(ws)
+        return say(f"Decide the path: mm decide offline|online (Diagnose recommends {st.get('recommended_path')})")
+    say(f"next button: mm {btn}")
+    main(btn.split())
+
+
+def cmd_report(a):
+    ws = ws_path()
+    p = subprocess.run([sys.executable, f"{MM}/assess/report_html.py", ws], capture_output=True, text=True, check=True).stdout.strip()
+    ok(p)
+    if sys.platform == "darwin" and not a.no_open:
+        subprocess.run(["open", p])
+
+
+def cmd_doctor(a):
+    say("mm doctor")
+    ct = runtime()
+    if IN_TOOLBOX:
+        ok("tools run natively in this image: " + ", ".join(
+            f"{t} {'ok' if shutil.which(t) else 'MISSING'}" for t in ("molt", "replicator", "osql", "cockroach")))
+    else:
+        (ok if ct or NATIVE else bad)(f"container runtime: {ct or 'none'}")
+    if ct and not NATIVE:
+        r = subprocess.run([ct, "image", "inspect", IMAGE], capture_output=True)
+        (ok if r.returncode == 0 else bad)(f"toolbox image {IMAGE}" + ("" if r.returncode == 0 else f": build it with  {ct} build --arch amd64 -t {IMAGE} -f {MM}/tools/container/Containerfile {MM}"))
+    py = app_python()
+    d = subprocess.run([py, "-c", "import oracledb, psycopg, yaml; print(oracledb.__version__, psycopg.__version__)"], capture_output=True, text=True)
+    (ok if d.returncode == 0 else warn)(f"application-layer drivers ({py}): " + (d.stdout.strip() if d.returncode == 0 else
+        "missing; the migration works without them, the application check needs them: install.sh, or pip install oracledb psycopg[binary] pyyaml"))
+    if use_sqlplus():
+        (ok if shutil.which("sqlplus") or not NATIVE else bad)("Oracle client: SQL*Plus (MM_SQLPLUS=sqlplus)")
+    else:
+        opy = app_python() if NATIVE else osql_local()
+        v = subprocess.run([opy, f"{MM}/bin/osql", "--version"], capture_output=True, text=True) if opy else None
+        if v and v.returncode == 0:
+            ok("Oracle client: " + v.stdout.strip() + " (no Oracle Instant Client needed)")
+        else:
+            (ok if not NATIVE else bad)("Oracle client: osql runs in the toolbox image" if not NATIVE else
+                                        "Oracle client: osql needs python-oracledb: pip install oracledb (or MM_SQLPLUS=sqlplus)")
+    c = subprocess.run([py, f"{MM}/app/aiconvert.py", "--check"], capture_output=True, text=True)
+    say("AI (optional): " + (json.loads(c.stdout)["provider"] if c.returncode == 0 and c.stdout.strip() else "off") +
+        "; nothing else depends on it")
+    try:
+        ws = ws_path(); load_env(ws); ok(f"workspace {ws}")
+    except SystemExit:
+        ws = None
+    for k in ENV_KEYS:
+        print(f"  {'✓' if os.environ.get(k) else '·'} {k}{'' if os.environ.get(k) else ' (not set)'}")
+    if ws and os.environ.get("MM_SOURCE_URL"):
+        try:
+            v = sqlplus(ws, os.environ["MM_SOURCE_URL"], "SET HEADING OFF FEEDBACK OFF\nSELECT version FROM v$instance;")
+            ok(f"Oracle reachable: {v.strip()}")
+        except SystemExit:
+            bad("Oracle not reachable with MM_SOURCE_URL")
+    if ws and os.environ.get("MM_TARGET_URL"):
+        r = crdb(ws, "SELECT version()", check=False)
+        (ok if r.returncode == 0 else bad)("CockroachDB reachable" if r.returncode == 0 else "CockroachDB not reachable: " + r.stderr.strip()[-200:])
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="mm", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, add_help=False)
+    sp = p.add_subparsers(dest="cmd")
+    x = sp.add_parser("start"); x.add_argument("name"); x.add_argument("--target", default="self-hosted", choices=["self-hosted", "advanced", "standard", "basic"])
+    x.add_argument("--customer"); x.add_argument("--schema", default="APP"); x.add_argument("--downtime-minutes", type=int); x.add_argument("--force", action="store_true")
+    x.set_defaults(fn=cmd_start)
+    x = sp.add_parser("diagnose"); x.add_argument("--from-file", help="collector-output.json the customer produced with the diagnostic kit"); x.set_defaults(fn=cmd_diagnose)
+    x = sp.add_parser("size"); x.add_argument("--growth", type=float); x.add_argument("--peak-factor", type=float)
+    x.add_argument("--regions", type=int); x.add_argument("--rf", type=int); x.add_argument("--vcpu-per-node", type=int)
+    x.add_argument("--json", action="store_true"); x.add_argument("--files-only", action="store_true", help=argparse.SUPPRESS)
+    x.set_defaults(fn=cmd_size)
+    x = sp.add_parser("decide"); x.add_argument("path", choices=["offline", "online"]); x.set_defaults(fn=cmd_decide)
+    sp.add_parser("convert").set_defaults(fn=cmd_convert)
+    sp.add_parser("prepare").set_defaults(fn=cmd_prepare)
+    x = sp.add_parser("load"); x.add_argument("--app-users", help="Oracle users whose open transactions Fetch waits for (online)"); x.set_defaults(fn=cmd_load)
+    x = sp.add_parser("replicate"); x.add_argument("action", choices=["start", "status", "logs", "stop"]); x.set_defaults(fn=cmd_replicate)
+    g = x.add_mutually_exclusive_group()
+    g.add_argument("--scn", help="start: CDC from this Oracle SCN instead of the load's snapshot (data already on the target as of it)")
+    g.add_argument("--scn-time", help="start: like --scn, from a time ('2026-11-03 14:00:00', source time zone)")
+    x.add_argument("--reset", action="store_true", help="start: drop the previous replication checkpoint so the chosen SCN is used")
+    x = sp.add_parser("scn"); x.add_argument("check", choices=["check"]); g = x.add_mutually_exclusive_group(required=True)
+    g.add_argument("scn", nargs="?"); g.add_argument("--time"); x.add_argument("--json", action="store_true"); x.set_defaults(fn=cmd_scn)
+    sp.add_parser("finalize").set_defaults(fn=cmd_finalize)
+    x = sp.add_parser("verify"); x.set_defaults(fn=cmd_verify, final=False)
+    sp.add_parser("cutover").set_defaults(fn=cmd_cutover)
+    sp.add_parser("retire").set_defaults(fn=cmd_retire)
+    x = sp.add_parser("failback"); x.add_argument("action", choices=["plan", "start", "status", "logs", "repair", "stop"])
+    x.add_argument("--cursor", help="start: CockroachDB timestamp to replay from (default: now)")
+    x.add_argument("--before-cutover", action="store_true", help=argparse.SUPPRESS)
+    x.add_argument("--no-counts", action="store_true", help="status: skip the row-count comparison")
+    x.add_argument("--drop-staging", action="store_true", help="stop: also drop Replicator's staging database")
+    x.add_argument("--no-drain", action="store_true", help="stop: cancel at once (no drain, DATE repair or final check)")
+    x.set_defaults(fn=cmd_failback)
+    sp.add_parser("status").set_defaults(fn=cmd_status)
+    sp.add_parser("next").set_defaults(fn=cmd_next)
+    x = sp.add_parser("report"); x.add_argument("--no-open", action="store_true"); x.set_defaults(fn=cmd_report)
+    sp.add_parser("doctor").set_defaults(fn=cmd_doctor)
+    x = sp.add_parser("appscan"); x.add_argument("roots", nargs="*"); x.set_defaults(fn=cmd_appscan)
+    x = sp.add_parser("appconvert"); x.add_argument("--no-ai", action="store_true"); x.add_argument("--limit", type=int, default=200)
+    x.add_argument("--only", help="ask the AI about this one statement id"); x.add_argument("--verify", action="store_true", help="then run appverify")
+    x.set_defaults(fn=cmd_appconvert)
+    sp.add_parser("appverify").set_defaults(fn=cmd_appverify)
+    x = sp.add_parser("tune"); x.add_argument("--apply", action="store_true"); x.add_argument("--vcpus", type=int); x.set_defaults(fn=cmd_tune)
+    x = sp.add_parser("app"); x.add_argument("roots", nargs="*"); x.add_argument("--no-ai", action="store_true"); x.add_argument("--vcpus", type=int); x.set_defaults(fn=cmd_app)
+    x = sp.add_parser("auto"); x.add_argument("--app", nargs="+", help="application source directories"); x.add_argument("--vcpus", type=int)
+    x.add_argument("--no-ai", action="store_true"); x.add_argument("--writes-frozen", action="store_true", help="offline path: application writes to Oracle are stopped")
+    x.add_argument("--app-report", action="store_true", help="use the code report uploaded to this task (code diagnostic kit)")
+    x.set_defaults(fn=cmd_auto)
+    sp.add_parser("help")
+    a = p.parse_args(argv)
+    if not a.cmd or a.cmd == "help":
+        print(__doc__); return
+    if a.cmd not in ("start", "doctor"):
+        ws = ws_path(); load_env(ws); os.makedirs(os.path.join(ws, "logs"), exist_ok=True)
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        die("interrupted")

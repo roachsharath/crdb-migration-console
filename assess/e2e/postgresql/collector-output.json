@@ -1,0 +1,2716 @@
+{
+ "meta": {
+  "engine": "postgresql",
+  "version": "PostgreSQL 18.4 (Homebrew) on aarch64-apple-darwin25.4.0, compiled by Apple clang version 21.0.0 (clang-2100.0.123.102), 64-bit",
+  "version_num": 180004,
+  "database": "molt_collector_test",
+  "collected_by": "mm_user",
+  "is_superuser": true,
+  "flavor": "vanilla",
+  "in_recovery": false,
+  "collected_at": "2026-10-22T18:19:02+00:00",
+  "collector_version": "0.1.0",
+  "redactions": []
+ },
+ "C01_object_inventory": {
+  "database_bytes": 9549503,
+  "summary": {
+   "tables": 10,
+   "partitioned_tables": 2,
+   "partitions": 4,
+   "foreign_tables": 0,
+   "est_rows_total": 4500,
+   "total_bytes": 737280,
+   "heap_bytes": 221184,
+   "index_bytes": 376832,
+   "toast_bytes": 90112,
+   "schemas": 2
+  },
+  "objects_by_type": [
+   {
+    "schema": "Legacy",
+    "kind": "index",
+    "n": 1
+   },
+   {
+    "schema": "Legacy",
+    "kind": "table",
+    "n": 1
+   },
+   {
+    "schema": "app",
+    "kind": "composite_type",
+    "n": 1
+   },
+   {
+    "schema": "app",
+    "kind": "index",
+    "n": 15
+   },
+   {
+    "schema": "app",
+    "kind": "materialized_view",
+    "n": 1
+   },
+   {
+    "schema": "app",
+    "kind": "partitioned_index",
+    "n": 1
+   },
+   {
+    "schema": "app",
+    "kind": "partitioned_table",
+    "n": 2
+   },
+   {
+    "schema": "app",
+    "kind": "sequence",
+    "n": 3
+   },
+   {
+    "schema": "app",
+    "kind": "table",
+    "n": 13
+   },
+   {
+    "schema": "app",
+    "kind": "view",
+    "n": 1
+   }
+  ],
+  "schemas": [
+   {
+    "schema": "Legacy",
+    "owner": "mm_user",
+    "relations": 2
+   },
+   {
+    "schema": "app",
+    "owner": "mm_user",
+    "relations": 37
+   },
+   {
+    "schema": "public",
+    "owner": "pg_database_owner",
+    "relations": 0
+   }
+  ],
+  "tables": [
+   {
+    "object": "app.customers",
+    "schema": "app",
+    "name": "customers",
+    "kind": "table",
+    "est_rows": 500,
+    "n_columns": 18,
+    "is_unlogged": false,
+    "is_partition": false,
+    "total_bytes": 344064,
+    "heap_bytes": 98304,
+    "index_bytes": 212992,
+    "toast_bytes": 8192
+   },
+   {
+    "object": "app.orders_2025",
+    "schema": "app",
+    "name": "orders_2025",
+    "kind": "table",
+    "est_rows": 2000,
+    "n_columns": 6,
+    "is_unlogged": false,
+    "is_partition": true,
+    "total_bytes": 237568,
+    "heap_bytes": 122880,
+    "index_bytes": 81920,
+    "toast_bytes": 8192
+   },
+   {
+    "object": "app.rooms",
+    "schema": "app",
+    "name": "rooms",
+    "kind": "table",
+    "est_rows": 0,
+    "n_columns": 2,
+    "is_unlogged": false,
+    "is_partition": false,
+    "total_bytes": 24576,
+    "heap_bytes": 0,
+    "index_bytes": 16384,
+    "toast_bytes": 8192
+   },
+   {
+    "object": "app.log_uniq",
+    "schema": "app",
+    "name": "log_uniq",
+    "kind": "table",
+    "est_rows": 0,
+    "n_columns": 2,
+    "is_unlogged": false,
+    "is_partition": false,
+    "total_bytes": 16384,
+    "heap_bytes": 0,
+    "index_bytes": 8192,
+    "toast_bytes": 8192
+   },
+   {
+    "object": "app.scratch",
+    "schema": "app",
+    "name": "scratch",
+    "kind": "table",
+    "est_rows": 0,
+    "n_columns": 1,
+    "is_unlogged": true,
+    "is_partition": false,
+    "total_bytes": 16384,
+    "heap_bytes": 0,
+    "index_bytes": 16384,
+    "toast_bytes": 0
+   },
+   {
+    "object": "app.parent",
+    "schema": "app",
+    "name": "parent",
+    "kind": "table",
+    "est_rows": 0,
+    "n_columns": 2,
+    "is_unlogged": false,
+    "is_partition": false,
+    "total_bytes": 16384,
+    "heap_bytes": 0,
+    "index_bytes": 8192,
+    "toast_bytes": 8192
+   },
+   {
+    "object": "app.orders_default",
+    "schema": "app",
+    "name": "orders_default",
+    "kind": "table",
+    "est_rows": 0,
+    "n_columns": 6,
+    "is_unlogged": false,
+    "is_partition": true,
+    "total_bytes": 16384,
+    "heap_bytes": 0,
+    "index_bytes": 8192,
+    "toast_bytes": 8192
+   },
+   {
+    "object": "app.events",
+    "schema": "app",
+    "name": "events",
+    "kind": "table",
+    "est_rows": 0,
+    "n_columns": 2,
+    "is_unlogged": false,
+    "is_partition": false,
+    "total_bytes": 16384,
+    "heap_bytes": 0,
+    "index_bytes": 8192,
+    "toast_bytes": 8192
+   },
+   {
+    "object": "app.log",
+    "schema": "app",
+    "name": "log",
+    "kind": "table",
+    "est_rows": 0,
+    "n_columns": 2,
+    "is_unlogged": false,
+    "is_partition": false,
+    "total_bytes": 8192,
+    "heap_bytes": 0,
+    "index_bytes": 0,
+    "toast_bytes": 8192
+   },
+   {
+    "object": "app.child",
+    "schema": "app",
+    "name": "child",
+    "kind": "table",
+    "est_rows": 0,
+    "n_columns": 3,
+    "is_unlogged": false,
+    "is_partition": false,
+    "total_bytes": 8192,
+    "heap_bytes": 0,
+    "index_bytes": 0,
+    "toast_bytes": 8192
+   },
+   {
+    "object": "app.ident",
+    "schema": "app",
+    "name": "ident",
+    "kind": "table",
+    "est_rows": 0,
+    "n_columns": 2,
+    "is_unlogged": false,
+    "is_partition": false,
+    "total_bytes": 8192,
+    "heap_bytes": 0,
+    "index_bytes": 8192,
+    "toast_bytes": 0
+   },
+   {
+    "object": "app.hp1",
+    "schema": "app",
+    "name": "hp1",
+    "kind": "table",
+    "est_rows": 0,
+    "n_columns": 2,
+    "is_unlogged": false,
+    "is_partition": true,
+    "total_bytes": 8192,
+    "heap_bytes": 0,
+    "index_bytes": 0,
+    "toast_bytes": 8192
+   },
+   {
+    "object": "Legacy.Accounts",
+    "schema": "Legacy",
+    "name": "Accounts",
+    "kind": "table",
+    "est_rows": 0,
+    "n_columns": 2,
+    "is_unlogged": false,
+    "is_partition": false,
+    "total_bytes": 8192,
+    "heap_bytes": 0,
+    "index_bytes": 8192,
+    "toast_bytes": 0
+   },
+   {
+    "object": "app.hp0",
+    "schema": "app",
+    "name": "hp0",
+    "kind": "table",
+    "est_rows": 0,
+    "n_columns": 2,
+    "is_unlogged": false,
+    "is_partition": true,
+    "total_bytes": 8192,
+    "heap_bytes": 0,
+    "index_bytes": 0,
+    "toast_bytes": 8192
+   },
+   {
+    "object": "app.hp",
+    "schema": "app",
+    "name": "hp",
+    "kind": "partitioned_table",
+    "est_rows": 0,
+    "n_columns": 2,
+    "is_unlogged": false,
+    "is_partition": false,
+    "total_bytes": 0,
+    "heap_bytes": 0,
+    "index_bytes": 0,
+    "toast_bytes": 0
+   },
+   {
+    "object": "app.orders",
+    "schema": "app",
+    "name": "orders",
+    "kind": "partitioned_table",
+    "est_rows": 2000,
+    "n_columns": 6,
+    "is_unlogged": false,
+    "is_partition": false,
+    "total_bytes": 0,
+    "heap_bytes": 0,
+    "index_bytes": 0,
+    "toast_bytes": 0
+   }
+  ],
+  "largest_tables": [
+   {
+    "object": "app.customers",
+    "est_rows": 500,
+    "total_bytes": 344064
+   },
+   {
+    "object": "app.orders_2025",
+    "est_rows": 2000,
+    "total_bytes": 237568
+   },
+   {
+    "object": "app.rooms",
+    "est_rows": 0,
+    "total_bytes": 24576
+   },
+   {
+    "object": "app.log_uniq",
+    "est_rows": 0,
+    "total_bytes": 16384
+   },
+   {
+    "object": "app.scratch",
+    "est_rows": 0,
+    "total_bytes": 16384
+   },
+   {
+    "object": "app.parent",
+    "est_rows": 0,
+    "total_bytes": 16384
+   },
+   {
+    "object": "app.orders_default",
+    "est_rows": 0,
+    "total_bytes": 16384
+   },
+   {
+    "object": "app.events",
+    "est_rows": 0,
+    "total_bytes": 16384
+   },
+   {
+    "object": "app.log",
+    "est_rows": 0,
+    "total_bytes": 8192
+   },
+   {
+    "object": "app.child",
+    "est_rows": 0,
+    "total_bytes": 8192
+   },
+   {
+    "object": "app.ident",
+    "est_rows": 0,
+    "total_bytes": 8192
+   },
+   {
+    "object": "app.hp1",
+    "est_rows": 0,
+    "total_bytes": 8192
+   },
+   {
+    "object": "Legacy.Accounts",
+    "est_rows": 0,
+    "total_bytes": 8192
+   },
+   {
+    "object": "app.hp0",
+    "est_rows": 0,
+    "total_bytes": 8192
+   },
+   {
+    "object": "app.hp",
+    "est_rows": 0,
+    "total_bytes": 0
+   },
+   {
+    "object": "app.orders",
+    "est_rows": 2000,
+    "total_bytes": 0
+   }
+  ],
+  "lob_columns": [
+   {
+    "object": "app.customers.raw",
+    "data_type": "xml",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.customers.doc",
+    "data_type": "json",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.customers.docb",
+    "data_type": "jsonb",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.log.msg",
+    "data_type": "text",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.orders_2025.blob",
+    "data_type": "bytea",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.orders_2025.user",
+    "data_type": "text",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.orders_default.blob",
+    "data_type": "bytea",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.orders_default.user",
+    "data_type": "text",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.events.payload",
+    "data_type": "jsonb",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.log_uniq.v",
+    "data_type": "text",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.parent.kind",
+    "data_type": "text",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.child.kind",
+    "data_type": "text",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.child.extra",
+    "data_type": "text",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.hp0.v",
+    "data_type": "text",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.hp1.v",
+    "data_type": "text",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.customers.DisplayName",
+    "data_type": "text",
+    "table_toast_bytes": 8192
+   },
+   {
+    "object": "app.orders.blob",
+    "data_type": "bytea",
+    "table_toast_bytes": 0
+   },
+   {
+    "object": "app.orders.user",
+    "data_type": "text",
+    "table_toast_bytes": 0
+   },
+   {
+    "object": "app.hp.v",
+    "data_type": "text",
+    "table_toast_bytes": 0
+   }
+  ],
+  "lob_column_count": 19,
+  "_flags": [],
+  "large_objects": {
+   "large_object_count": 0,
+   "large_object_bytes": 0
+  }
+ },
+ "C02_tables_without_pk": {
+  "count": 4,
+  "with_candidate_key": 1,
+  "without_candidate_key": 3,
+  "tables": [
+   {
+    "object": "app.log_uniq",
+    "est_rows": 0,
+    "total_bytes": 16384,
+    "has_candidate_key": true,
+    "unique_indexes": 1,
+    "replica_identity": "default"
+   },
+   {
+    "object": "app.log",
+    "est_rows": 0,
+    "total_bytes": 8192,
+    "has_candidate_key": false,
+    "unique_indexes": 0,
+    "replica_identity": "default"
+   },
+   {
+    "object": "app.child",
+    "est_rows": 0,
+    "total_bytes": 8192,
+    "has_candidate_key": false,
+    "unique_indexes": 0,
+    "replica_identity": "default"
+   },
+   {
+    "object": "app.hp",
+    "est_rows": 0,
+    "total_bytes": 0,
+    "has_candidate_key": false,
+    "unique_indexes": 0,
+    "replica_identity": "default"
+   }
+  ],
+  "_flags": [
+   {
+    "severity": "high",
+    "code": "NO_PK_TABLES",
+    "message": "Tables without a primary key: MOLT Fetch sharding and Replicator require a PK; CockroachDB will add a hidden rowid otherwise",
+    "count": 4,
+    "objects": [
+     "app.log",
+     "app.log_uniq",
+     "app.child",
+     "app.hp"
+    ]
+   },
+   {
+    "severity": "high",
+    "code": "NO_PK_AND_NO_CANDIDATE_KEY",
+    "message": "Tables with no PK and no NOT NULL unique index: choose a natural key or add a surrogate before migration",
+    "count": 3,
+    "objects": [
+     "app.log",
+     "app.child",
+     "app.hp"
+    ]
+   }
+  ]
+ },
+ "C03_pk_types": {
+  "tables_with_pk": 8,
+  "by_key_kind": [
+   {
+    "key_kind": "integer_app_assigned",
+    "n": 4,
+    "est_rows": 0
+   },
+   {
+    "key_kind": "sequence",
+    "n": 2,
+    "est_rows": 2500
+   },
+   {
+    "key_kind": "temporal",
+    "n": 1,
+    "est_rows": 0
+   },
+   {
+    "key_kind": "identity",
+    "n": 1,
+    "est_rows": 0
+   }
+  ],
+  "composite_pk_tables": 1,
+  "pk_leading_columns": [
+   {
+    "object": "app.orders",
+    "column_name": "order_id",
+    "data_type": "bigint",
+    "key_kind": "sequence",
+    "est_rows": 2000,
+    "pk_columns": 2,
+    "hotspot_risk": true,
+    "is_int4": false
+   },
+   {
+    "object": "app.customers",
+    "column_name": "id",
+    "data_type": "integer",
+    "key_kind": "sequence",
+    "est_rows": 500,
+    "pk_columns": 1,
+    "hotspot_risk": true,
+    "is_int4": true
+   },
+   {
+    "object": "app.ident",
+    "column_name": "id",
+    "data_type": "integer",
+    "key_kind": "identity",
+    "est_rows": 0,
+    "pk_columns": 1,
+    "hotspot_risk": true,
+    "is_int4": true
+   },
+   {
+    "object": "app.events",
+    "column_name": "ts",
+    "data_type": "timestamp with time zone",
+    "key_kind": "temporal",
+    "est_rows": 0,
+    "pk_columns": 1,
+    "hotspot_risk": true,
+    "is_int4": false
+   },
+   {
+    "object": "app.scratch",
+    "column_name": "id",
+    "data_type": "integer",
+    "key_kind": "integer_app_assigned",
+    "est_rows": 0,
+    "pk_columns": 1,
+    "hotspot_risk": false,
+    "is_int4": true
+   },
+   {
+    "object": "app.parent",
+    "column_name": "id",
+    "data_type": "integer",
+    "key_kind": "integer_app_assigned",
+    "est_rows": 0,
+    "pk_columns": 1,
+    "hotspot_risk": false,
+    "is_int4": true
+   },
+   {
+    "object": "app.rooms",
+    "column_name": "id",
+    "data_type": "integer",
+    "key_kind": "integer_app_assigned",
+    "est_rows": 0,
+    "pk_columns": 1,
+    "hotspot_risk": false,
+    "is_int4": true
+   },
+   {
+    "object": "Legacy.Accounts",
+    "column_name": "AcctId",
+    "data_type": "integer",
+    "key_kind": "integer_app_assigned",
+    "est_rows": 0,
+    "pk_columns": 1,
+    "hotspot_risk": false,
+    "is_int4": true
+   }
+  ],
+  "pk_all_columns": [
+   {
+    "object": "Legacy.Accounts",
+    "column_name": "AcctId",
+    "position": 1,
+    "pk_columns": 1,
+    "data_type": "integer",
+    "est_rows": 0,
+    "key_kind": "integer_app_assigned",
+    "default_expr": ""
+   },
+   {
+    "object": "app.customers",
+    "column_name": "id",
+    "position": 1,
+    "pk_columns": 1,
+    "data_type": "integer",
+    "est_rows": 500,
+    "key_kind": "sequence",
+    "default_expr": "nextval('app.customers_id_seq'::regclass)"
+   },
+   {
+    "object": "app.events",
+    "column_name": "ts",
+    "position": 1,
+    "pk_columns": 1,
+    "data_type": "timestamp with time zone",
+    "est_rows": 0,
+    "key_kind": "temporal",
+    "default_expr": ""
+   },
+   {
+    "object": "app.ident",
+    "column_name": "id",
+    "position": 1,
+    "pk_columns": 1,
+    "data_type": "integer",
+    "est_rows": 0,
+    "key_kind": "identity",
+    "default_expr": ""
+   },
+   {
+    "object": "app.orders",
+    "column_name": "order_id",
+    "position": 1,
+    "pk_columns": 2,
+    "data_type": "bigint",
+    "est_rows": 2000,
+    "key_kind": "sequence",
+    "default_expr": "nextval('app.order_seq'::regclass)"
+   },
+   {
+    "object": "app.orders",
+    "column_name": "placed_at",
+    "position": 2,
+    "pk_columns": 2,
+    "data_type": "timestamp with time zone",
+    "est_rows": 2000,
+    "key_kind": "temporal",
+    "default_expr": "now()"
+   },
+   {
+    "object": "app.parent",
+    "column_name": "id",
+    "position": 1,
+    "pk_columns": 1,
+    "data_type": "integer",
+    "est_rows": 0,
+    "key_kind": "integer_app_assigned",
+    "default_expr": ""
+   },
+   {
+    "object": "app.rooms",
+    "column_name": "id",
+    "position": 1,
+    "pk_columns": 1,
+    "data_type": "integer",
+    "est_rows": 0,
+    "key_kind": "integer_app_assigned",
+    "default_expr": ""
+   },
+   {
+    "object": "app.scratch",
+    "column_name": "id",
+    "position": 1,
+    "pk_columns": 1,
+    "data_type": "integer",
+    "est_rows": 0,
+    "key_kind": "integer_app_assigned",
+    "default_expr": ""
+   }
+  ],
+  "temporal_leading_indexes": [
+   {
+    "object": "app.customers",
+    "index_name": "customers_created_at_idx",
+    "leading_column": "created_at",
+    "data_type": "timestamp(3) without time zone"
+   }
+  ],
+  "_flags": [
+   {
+    "severity": "high",
+    "code": "SEQUENTIAL_PK_HOTSPOT",
+    "message": "Primary keys led by a sequence, identity or timestamp column write to a single range in CockroachDB; use UUID, unique_rowid() or a hash-sharded primary key",
+    "count": 4,
+    "objects": [
+     "app.orders",
+     "app.events",
+     "app.ident",
+     "app.customers"
+    ]
+   },
+   {
+    "severity": "medium",
+    "code": "TEMPORAL_LEADING_INDEX",
+    "message": "Secondary indexes led by a timestamp or date column concentrate writes; consider hash-sharded indexes",
+    "count": 1,
+    "objects": [
+     "app.customers (customers_created_at_idx)"
+    ]
+   },
+   {
+    "severity": "medium",
+    "code": "INT4_PK",
+    "message": "Primary keys typed integer (INT4); CockroachDB defaults INT to INT8 and SERIAL to INT8, check application types",
+    "count": 6,
+    "objects": [
+     "app.scratch",
+     "app.ident",
+     "app.parent",
+     "app.rooms",
+     "Legacy.Accounts",
+     "app.customers"
+    ]
+   }
+  ]
+ },
+ "C04_type_histogram": {
+  "total_columns": 62,
+  "generated_columns": 1,
+  "histogram": [
+   {
+    "category": "range",
+    "crdb_support": "unsupported",
+    "conversion": "Two columns (lower, upper) plus CHECK",
+    "columns": 2,
+    "tables": 2
+   },
+   {
+    "category": "ltree",
+    "crdb_support": "unsupported",
+    "conversion": "STRING path with prefix queries, or adjacency table",
+    "columns": 1,
+    "tables": 1
+   },
+   {
+    "category": "citext",
+    "crdb_support": "unsupported",
+    "conversion": "STRING with a case-insensitive collation or lower() expression index",
+    "columns": 1,
+    "tables": 1
+   },
+   {
+    "category": "composite",
+    "crdb_support": "unsupported",
+    "conversion": "Flatten into columns or store as JSONB",
+    "columns": 1,
+    "tables": 1
+   },
+   {
+    "category": "domain",
+    "crdb_support": "unsupported",
+    "conversion": "Inline the base type and add a CHECK constraint",
+    "columns": 1,
+    "tables": 1
+   },
+   {
+    "category": "network_other",
+    "crdb_support": "unsupported",
+    "conversion": "INET or STRING",
+    "columns": 1,
+    "tables": 1
+   },
+   {
+    "category": "geometric",
+    "crdb_support": "unsupported",
+    "conversion": "GEOMETRY (PostGIS-compatible) or JSONB",
+    "columns": 1,
+    "tables": 1
+   },
+   {
+    "category": "money",
+    "crdb_support": "unsupported",
+    "conversion": "DECIMAL(19,4)",
+    "columns": 1,
+    "tables": 1
+   },
+   {
+    "category": "xml",
+    "crdb_support": "unsupported",
+    "conversion": "STRING or JSONB; no XML functions",
+    "columns": 1,
+    "tables": 1
+   },
+   {
+    "category": "json",
+    "crdb_support": "convert",
+    "conversion": "JSONB (key order and duplicate keys not preserved)",
+    "columns": 1,
+    "tables": 1
+   },
+   {
+    "category": "hstore",
+    "crdb_support": "convert",
+    "conversion": "JSONB (hstore_to_jsonb at extract time)",
+    "columns": 1,
+    "tables": 1
+   },
+   {
+    "category": "int4",
+    "crdb_support": "supported_with_notes",
+    "conversion": "INT4 exists; INT defaults to INT8, SERIAL to INT8",
+    "columns": 17,
+    "tables": 15
+   },
+   {
+    "category": "numeric_unbounded",
+    "crdb_support": "supported_with_notes",
+    "conversion": "DECIMAL supported; precision beyond 2^31 digits not, verify scale expectations",
+    "columns": 1,
+    "tables": 1
+   },
+   {
+    "category": "fulltext",
+    "crdb_support": "supported_with_notes",
+    "conversion": "TSVECTOR/TSQUERY supported with inverted indexes; check text search configs",
+    "columns": 1,
+    "tables": 1
+   },
+   {
+    "category": "string",
+    "crdb_support": "supported",
+    "conversion": null,
+    "columns": 12,
+    "tables": 11
+   },
+   {
+    "category": "timestamp",
+    "crdb_support": "supported",
+    "conversion": null,
+    "columns": 6,
+    "tables": 6
+   },
+   {
+    "category": "bytea",
+    "crdb_support": "supported",
+    "conversion": null,
+    "columns": 3,
+    "tables": 3
+   },
+   {
+    "category": "int8",
+    "crdb_support": "supported",
+    "conversion": null,
+    "columns": 3,
+    "tables": 3
+   },
+   {
+    "category": "numeric",
+    "crdb_support": "supported",
+    "conversion": null,
+    "columns": 3,
+    "tables": 3
+   },
+   {
+    "category": "jsonb",
+    "crdb_support": "supported",
+    "conversion": null,
+    "columns": 2,
+    "tables": 2
+   },
+   {
+    "category": "enum",
+    "crdb_support": "supported",
+    "conversion": null,
+    "columns": 1,
+    "tables": 1
+   },
+   {
+    "category": "array",
+    "crdb_support": "supported",
+    "conversion": null,
+    "columns": 1,
+    "tables": 1
+   }
+  ],
+  "raw_type_counts": [
+   {
+    "data_type": "integer",
+    "columns": 17
+   },
+   {
+    "data_type": "text",
+    "columns": 12
+   },
+   {
+    "data_type": "timestamp with time zone",
+    "columns": 5
+   },
+   {
+    "data_type": "bytea",
+    "columns": 3
+   },
+   {
+    "data_type": "numeric(12,2)",
+    "columns": 3
+   },
+   {
+    "data_type": "bigint",
+    "columns": 3
+   },
+   {
+    "data_type": "tstzrange",
+    "columns": 2
+   },
+   {
+    "data_type": "jsonb",
+    "columns": 2
+   },
+   {
+    "data_type": "money",
+    "columns": 1
+   },
+   {
+    "data_type": "app.email",
+    "columns": 1
+   },
+   {
+    "data_type": "numeric",
+    "columns": 1
+   },
+   {
+    "data_type": "hstore",
+    "columns": 1
+   },
+   {
+    "data_type": "point",
+    "columns": 1
+   },
+   {
+    "data_type": "timestamp(3) without time zone",
+    "columns": 1
+   },
+   {
+    "data_type": "tsvector",
+    "columns": 1
+   },
+   {
+    "data_type": "ltree",
+    "columns": 1
+   },
+   {
+    "data_type": "text[]",
+    "columns": 1
+   },
+   {
+    "data_type": "cidr",
+    "columns": 1
+   },
+   {
+    "data_type": "xml",
+    "columns": 1
+   },
+   {
+    "data_type": "app.price_range",
+    "columns": 1
+   },
+   {
+    "data_type": "app.mood",
+    "columns": 1
+   },
+   {
+    "data_type": "citext",
+    "columns": 1
+   },
+   {
+    "data_type": "json",
+    "columns": 1
+   }
+  ],
+  "flagged_columns": [
+   {
+    "object": "app.customers.attrs",
+    "data_type": "hstore",
+    "category": "hstore",
+    "crdb_support": "convert"
+   },
+   {
+    "object": "app.customers.doc",
+    "data_type": "json",
+    "category": "json",
+    "crdb_support": "convert"
+   },
+   {
+    "object": "Legacy.Accounts.AcctId",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "Legacy.Accounts.owner_id",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.child.id",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.customers.fts",
+    "data_type": "tsvector",
+    "category": "fulltext",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.customers.id",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.hp.id",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.hp0.id",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.hp1.id",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.ident.id",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.ident.n",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.log_uniq.k",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.mv_totals.customer_id",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.mv_totals.total",
+    "data_type": "numeric",
+    "category": "numeric_unbounded",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.orders.customer_id",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.orders_2025.customer_id",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.orders_default.customer_id",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.parent.id",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.rooms.id",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.scratch.id",
+    "data_type": "integer",
+    "category": "int4",
+    "crdb_support": "supported_with_notes"
+   },
+   {
+    "object": "app.customers.active_during",
+    "data_type": "tstzrange",
+    "category": "range",
+    "crdb_support": "unsupported"
+   },
+   {
+    "object": "app.customers.balance",
+    "data_type": "money",
+    "category": "money",
+    "crdb_support": "unsupported"
+   },
+   {
+    "object": "app.customers.cidr_block",
+    "data_type": "cidr",
+    "category": "network_other",
+    "crdb_support": "unsupported"
+   },
+   {
+    "object": "app.customers.email",
+    "data_type": "app.email",
+    "category": "domain",
+    "crdb_support": "unsupported"
+   },
+   {
+    "object": "app.customers.location",
+    "data_type": "point",
+    "category": "geometric",
+    "crdb_support": "unsupported"
+   },
+   {
+    "object": "app.customers.name",
+    "data_type": "citext",
+    "category": "citext",
+    "crdb_support": "unsupported"
+   },
+   {
+    "object": "app.customers.path",
+    "data_type": "ltree",
+    "category": "ltree",
+    "crdb_support": "unsupported"
+   },
+   {
+    "object": "app.customers.pr",
+    "data_type": "app.price_range",
+    "category": "composite",
+    "crdb_support": "unsupported"
+   },
+   {
+    "object": "app.customers.raw",
+    "data_type": "xml",
+    "category": "xml",
+    "crdb_support": "unsupported"
+   },
+   {
+    "object": "app.rooms.during",
+    "data_type": "tstzrange",
+    "category": "range",
+    "crdb_support": "unsupported"
+   }
+  ],
+  "flagged_column_count": 31,
+  "_flags": [
+   {
+    "severity": "high",
+    "code": "UNSUPPORTED_COLUMN_TYPES",
+    "message": "Columns whose type has no CockroachDB equivalent; each needs a documented conversion before schema load",
+    "count": 10,
+    "objects": [
+     "app.rooms.during",
+     "app.customers.email",
+     "app.customers.name",
+     "app.customers.path",
+     "app.customers.balance",
+     "app.customers.pr",
+     "app.customers.active_during",
+     "app.customers.location",
+     "app.customers.cidr_block",
+     "app.customers.raw"
+    ]
+   },
+   {
+    "severity": "medium",
+    "code": "CONVERT_COLUMN_TYPES",
+    "message": "Columns with a direct but lossy or renamed CockroachDB type (json to JSONB, hstore to JSONB)",
+    "count": 2,
+    "objects": [
+     "app.customers.attrs",
+     "app.customers.doc"
+    ]
+   }
+  ]
+ },
+ "C05_collation": {
+  "encoding": "UTF8",
+  "lc_collate": "en_US.UTF-8",
+  "lc_ctype": "en_US.UTF-8",
+  "locale_provider": "c",
+  "icu_locale": null,
+  "default_text_search_config": "pg_catalog.english",
+  "columns_with_explicit_collation": [
+   {
+    "object": "app.customers.DisplayName",
+    "data_type": "text",
+    "collation": "nocase"
+   }
+  ],
+  "columns_with_explicit_collation_count": 1,
+  "custom_collations": [
+   {
+    "collation": "app.nocase",
+    "provider": "i",
+    "lc_collate": null
+   }
+  ],
+  "identifiers_requiring_quotes": {
+   "schemas": [
+    "Legacy"
+   ],
+   "relations_count": 2,
+   "relations": [
+    {
+     "object": "Legacy.Accounts_pkey",
+     "kind": "index"
+    },
+    {
+     "object": "Legacy.Accounts",
+     "kind": "table"
+    }
+   ],
+   "columns_count": 2,
+   "columns": [
+    "Legacy.Accounts.AcctId",
+    "app.customers.DisplayName"
+   ]
+  },
+  "columns_named_as_crdb_reserved_words": [
+   {
+    "object": "app.orders.user",
+    "word": "user"
+   },
+   {
+    "object": "app.orders_2025.user",
+    "word": "user"
+   },
+   {
+    "object": "app.orders_default.user",
+    "word": "user"
+   }
+  ],
+  "_flags": [
+   {
+    "severity": "medium",
+    "code": "MIXED_CASE_IDENTIFIERS",
+    "message": "Identifiers that need double quotes; decide a casing strategy in the Schema Conversion Tool and keep it consistent across app SQL",
+    "count": 4,
+    "objects": [
+     "Legacy.Accounts_pkey",
+     "Legacy.Accounts"
+    ]
+   },
+   {
+    "severity": "medium",
+    "code": "NONDEFAULT_COLLATIONS",
+    "message": "Columns with explicit collations; CockroachDB collated strings compare differently and MOLT Verify may report mismatches on collated primary keys",
+    "count": 1,
+    "objects": [
+     "app.customers.DisplayName"
+    ]
+   },
+   {
+    "severity": "low",
+    "code": "CRDB_RESERVED_WORD_COLUMNS",
+    "message": "Column names that are reserved words in CockroachDB and will need quoting",
+    "count": 3,
+    "objects": [
+     "app.orders.user",
+     "app.orders_2025.user",
+     "app.orders_default.user"
+    ]
+   }
+  ]
+ },
+ "C06_sequences": {
+  "count": 3,
+  "last_value_visible": true,
+  "sequences": [
+   {
+    "object": "app.customers_id_seq",
+    "data_type": "integer",
+    "start_value": 1,
+    "increment_by": 1,
+    "min_value": 1,
+    "max_value": 2147483647,
+    "cycle": false,
+    "cache_size": 1,
+    "last_value": 500,
+    "owned_by": "app.customers.id"
+   },
+   {
+    "object": "app.ident_id_seq",
+    "data_type": "integer",
+    "start_value": 1,
+    "increment_by": 1,
+    "min_value": 1,
+    "max_value": 2147483647,
+    "cycle": false,
+    "cache_size": 1,
+    "last_value": null,
+    "owned_by": "app.ident.id"
+   },
+   {
+    "object": "app.order_seq",
+    "data_type": "bigint",
+    "start_value": 1,
+    "increment_by": 1,
+    "min_value": 1,
+    "max_value": 9223372036854775807,
+    "cycle": false,
+    "cache_size": 20,
+    "last_value": 2000,
+    "owned_by": null
+   }
+  ],
+  "identity_columns": [
+   {
+    "object": "app.ident.id",
+    "generated": "always",
+    "data_type": "integer"
+   }
+  ],
+  "serial_default_columns": [
+   {
+    "object": "app.customers.id",
+    "data_type": "integer",
+    "default_expr": "nextval('app.customers_id_seq'::regclass)"
+   },
+   {
+    "object": "app.orders.order_id",
+    "data_type": "bigint",
+    "default_expr": "nextval('app.order_seq'::regclass)"
+   },
+   {
+    "object": "app.orders_2025.order_id",
+    "data_type": "bigint",
+    "default_expr": "nextval('app.order_seq'::regclass)"
+   },
+   {
+    "object": "app.orders_default.order_id",
+    "data_type": "bigint",
+    "default_expr": "nextval('app.order_seq'::regclass)"
+   }
+  ],
+  "_flags": [
+   {
+    "severity": "info",
+    "code": "SEQUENCES_NOT_MIGRATED_BY_FETCH",
+    "message": "MOLT Fetch does not migrate sequences; each must be recreated and advanced with setval() during Finalize, or replaced with unique_rowid()/UUID",
+    "count": 3,
+    "objects": [
+     "app.order_seq",
+     "app.customers_id_seq",
+     "app.ident_id_seq"
+    ]
+   },
+   {
+    "severity": "medium",
+    "code": "SEQUENCE_CACHE_GT_1",
+    "message": "Sequences with CACHE > 1; CockroachDB supports per-node caching via CACHE but values are not gapless",
+    "count": 1,
+    "objects": [
+     "app.order_seq"
+    ]
+   }
+  ]
+ },
+ "C07_routines": {
+  "summary": [
+   {
+    "language": "plpgsql",
+    "kind": "procedure",
+    "routines": 1,
+    "total_lines": 1,
+    "trigger_functions": 0,
+    "with_txn_control": 1,
+    "with_dynamic_sql": 0,
+    "security_definer": 0
+   },
+   {
+    "language": "plpgsql",
+    "kind": "function",
+    "routines": 1,
+    "total_lines": 1,
+    "trigger_functions": 1,
+    "with_txn_control": 0,
+    "with_dynamic_sql": 0,
+    "security_definer": 0
+   },
+   {
+    "language": "sql",
+    "kind": "function",
+    "routines": 1,
+    "total_lines": 1,
+    "trigger_functions": 0,
+    "with_txn_control": 0,
+    "with_dynamic_sql": 0,
+    "security_definer": 0
+   }
+  ],
+  "routine_count": 3,
+  "total_lines": 3,
+  "routines": [
+   {
+    "object": "app.touch",
+    "kind": "function",
+    "language": "plpgsql",
+    "returns": "trigger",
+    "returns_trigger": true,
+    "returns_event_trigger": false,
+    "returns_set": false,
+    "volatility": "v",
+    "security_definer": false,
+    "args": 0,
+    "lines": 1,
+    "has_txn_control": false,
+    "has_dynamic_sql": false,
+    "has_exception_handling": false,
+    "has_cursors": false
+   },
+   {
+    "object": "app.add",
+    "kind": "function",
+    "language": "sql",
+    "returns": "integer",
+    "returns_trigger": false,
+    "returns_event_trigger": false,
+    "returns_set": false,
+    "volatility": "i",
+    "security_definer": false,
+    "args": 2,
+    "lines": 1,
+    "has_txn_control": false,
+    "has_dynamic_sql": false,
+    "has_exception_handling": false,
+    "has_cursors": false
+   },
+   {
+    "object": "app.batch",
+    "kind": "procedure",
+    "language": "plpgsql",
+    "returns": "void",
+    "returns_trigger": false,
+    "returns_event_trigger": false,
+    "returns_set": false,
+    "volatility": "v",
+    "security_definer": false,
+    "args": 0,
+    "lines": 1,
+    "has_txn_control": true,
+    "has_dynamic_sql": false,
+    "has_exception_handling": false,
+    "has_cursors": false
+   }
+  ],
+  "triggers": [
+   {
+    "object": "app.orders_2025",
+    "trigger_name": "trg_touch",
+    "timing": "before",
+    "events": "update",
+    "level": "row",
+    "function": "app.touch",
+    "enabled": true,
+    "is_constraint_trigger": false,
+    "uses_transition_tables": false
+   }
+  ],
+  "trigger_count": 1,
+  "rules": [
+   {
+    "object": "app.log",
+    "rule_name": "log_ins",
+    "event": "insert",
+    "is_instead": false
+   }
+  ],
+  "event_triggers": [],
+  "custom_operators": 0,
+  "_flags": [
+   {
+    "severity": "medium",
+    "code": "PLPGSQL_ROUTINES_NEED_REVIEW",
+    "message": "PL/pgSQL functions and procedures; CockroachDB supports a PL/pgSQL subset, each routine must be converted and tested (Continuum Migration Assistant or manual)",
+    "count": 2,
+    "objects": [
+     "app.touch",
+     "app.batch"
+    ]
+   },
+   {
+    "severity": "high",
+    "code": "ROUTINES_WITH_TRANSACTION_CONTROL",
+    "message": "Procedures containing COMMIT or ROLLBACK; CockroachDB procedures support transaction control only in limited forms",
+    "count": 1,
+    "objects": [
+     "app.batch"
+    ]
+   },
+   {
+    "severity": "medium",
+    "code": "TRIGGERS_PRESENT",
+    "message": "Row and statement triggers; CockroachDB supports triggers (v25.1+) with restrictions (no transition tables, no INSTEAD OF on views before v25.2, no truncate events)",
+    "count": 1,
+    "objects": [
+     "app.orders_2025 (trg_touch)"
+    ]
+   },
+   {
+    "severity": "high",
+    "code": "RULES_UNSUPPORTED",
+    "message": "Rewrite rules are not supported in CockroachDB; replace with triggers, views or application logic",
+    "count": 1,
+    "objects": [
+     "app.log (log_ins)"
+    ]
+   }
+  ]
+ },
+ "C08_partitioning_special": {
+  "partitioned_tables": [
+   {
+    "object": "app.orders",
+    "strategy": "range",
+    "partition_key": "RANGE (placed_at)",
+    "partitions": 2,
+    "has_subpartitions": false,
+    "has_default_partition": true,
+    "total_bytes": 253952
+   },
+   {
+    "object": "app.hp",
+    "strategy": "hash",
+    "partition_key": "HASH (id)",
+    "partitions": 2,
+    "has_subpartitions": false,
+    "has_default_partition": false,
+    "total_bytes": 16384
+   }
+  ],
+  "partitioned_table_count": 2,
+  "partition_strategy_counts": [
+   {
+    "strategy": "hash",
+    "tables": 1,
+    "partitions": 2
+   },
+   {
+    "strategy": "range",
+    "tables": 1,
+    "partitions": 2
+   }
+  ],
+  "inheritance": [
+   {
+    "parent": "app.parent",
+    "children": 1,
+    "child_tables": [
+     "app.child"
+    ]
+   }
+  ],
+  "materialized_views": [
+   {
+    "object": "app.mv_totals",
+    "total_bytes": 8192,
+    "populated": true,
+    "definition_chars": 88,
+    "indexes": 0
+   }
+  ],
+  "views_count": 1,
+  "views": [
+   {
+    "object": "app.v_orders",
+    "definition_chars": 108,
+    "uses_advanced_features": false
+   }
+  ],
+  "foreign_tables": [],
+  "foreign_servers": [],
+  "unlogged_tables": [
+   {
+    "object": "app.scratch",
+    "total_bytes": 16384
+   }
+  ],
+  "tablespaces_in_use": [],
+  "_flags": [
+   {
+    "severity": "high",
+    "code": "TABLE_INHERITANCE_UNSUPPORTED",
+    "message": "Table inheritance (non-partition) is not supported; flatten children into standalone tables or a single table with a discriminator",
+    "count": 1,
+    "objects": [
+     "app.parent"
+    ]
+   },
+   {
+    "severity": "medium",
+    "code": "PARTITIONED_TABLES",
+    "message": "Declaratively partitioned tables; CockroachDB partitioning is by PK prefix (Enterprise) and differs from PostgreSQL. MOLT Fetch loads the parent as one table",
+    "count": 2,
+    "objects": [
+     "app.orders",
+     "app.hp"
+    ]
+   },
+   {
+    "severity": "medium",
+    "code": "HASH_PARTITIONING",
+    "message": "Hash partitioning has no direct equivalent; usually replaced by no partitioning plus hash-sharded indexes",
+    "count": 1,
+    "objects": [
+     "app.hp"
+    ]
+   },
+   {
+    "severity": "low",
+    "code": "MATERIALIZED_VIEWS",
+    "message": "Materialized views are supported but refresh is manual (REFRESH MATERIALIZED VIEW) and not concurrent",
+    "count": 1,
+    "objects": [
+     "app.mv_totals"
+    ]
+   },
+   {
+    "severity": "info",
+    "code": "UNLOGGED_TABLES",
+    "message": "UNLOGGED tables become regular replicated tables; if they were scratch tables consider excluding them",
+    "count": 1,
+    "objects": [
+     "app.scratch"
+    ]
+   }
+  ]
+ },
+ "C09_constraints_indexes": {
+  "foreign_keys": {
+   "count": 4,
+   "cross_schema": 1,
+   "deferrable": 3,
+   "not_validated": 0,
+   "by_on_delete": [
+    {
+     "on_delete": "no action",
+     "n": 4
+    }
+   ],
+   "list": [
+    {
+     "constraint_name": "Accounts_owner_id_fkey",
+     "from_table": "Legacy.Accounts",
+     "to_table": "app.customers",
+     "cross_schema": true,
+     "is_deferrable": false,
+     "initially_deferred": false,
+     "on_update": "no action",
+     "on_delete": "no action",
+     "match_type": "simple",
+     "validated": true,
+     "columns": 1
+    },
+    {
+     "constraint_name": "orders_customer_id_fkey",
+     "from_table": "app.orders",
+     "to_table": "app.customers",
+     "cross_schema": false,
+     "is_deferrable": true,
+     "initially_deferred": true,
+     "on_update": "no action",
+     "on_delete": "no action",
+     "match_type": "simple",
+     "validated": true,
+     "columns": 1
+    },
+    {
+     "constraint_name": "orders_customer_id_fkey",
+     "from_table": "app.orders_2025",
+     "to_table": "app.customers",
+     "cross_schema": false,
+     "is_deferrable": true,
+     "initially_deferred": true,
+     "on_update": "no action",
+     "on_delete": "no action",
+     "match_type": "simple",
+     "validated": true,
+     "columns": 1
+    },
+    {
+     "constraint_name": "orders_customer_id_fkey",
+     "from_table": "app.orders_default",
+     "to_table": "app.customers",
+     "cross_schema": false,
+     "is_deferrable": true,
+     "initially_deferred": true,
+     "on_update": "no action",
+     "on_delete": "no action",
+     "match_type": "simple",
+     "validated": true,
+     "columns": 1
+    }
+   ]
+  },
+  "check_constraints": {
+   "total": 3,
+   "not_validated": 0,
+   "per_table": [
+    {
+     "object": "app.orders",
+     "check_constraints": 1,
+     "not_validated": 0
+    },
+    {
+     "object": "app.orders_2025",
+     "check_constraints": 1,
+     "not_validated": 0
+    },
+    {
+     "object": "app.orders_default",
+     "check_constraints": 1,
+     "not_validated": 0
+    }
+   ]
+  },
+  "unique_constraints": 1,
+  "exclusion_constraints": [
+   {
+    "object": "app.rooms",
+    "constraint_name": "rooms_during_excl",
+    "definition": "EXCLUDE USING gist (during WITH &&)"
+   }
+  ],
+  "row_level_security": [
+   {
+    "object": "app.customers",
+    "force_rls": false,
+    "policies": 1
+   }
+  ],
+  "indexes": {
+   "total": 17,
+   "total_bytes": 368640,
+   "by_access_method": [
+    {
+     "access_method": "btree",
+     "n": 14,
+     "bytes": 262144
+    },
+    {
+     "access_method": "gist",
+     "n": 1,
+     "bytes": 8192
+    },
+    {
+     "access_method": "gin",
+     "n": 1,
+     "bytes": 40960
+    },
+    {
+     "access_method": "hash",
+     "n": 1,
+     "bytes": 57344
+    }
+   ],
+   "expression": 1,
+   "partial": 1,
+   "unique": 1,
+   "with_include": 0,
+   "invalid": 0,
+   "non_btree": [
+    {
+     "object": "app.customers",
+     "index_name": "customers_fts_idx",
+     "access_method": "gin",
+     "bytes": 40960,
+     "definition": "CREATE INDEX customers_fts_idx ON app.customers USING gin (fts)"
+    },
+    {
+     "object": "app.customers",
+     "index_name": "customers_email_idx",
+     "access_method": "hash",
+     "bytes": 57344,
+     "definition": "CREATE INDEX customers_email_idx ON app.customers USING hash (email)"
+    },
+    {
+     "object": "app.rooms",
+     "index_name": "rooms_during_excl",
+     "access_method": "gist",
+     "bytes": 8192,
+     "definition": "CREATE INDEX rooms_during_excl ON app.rooms USING gist (during)"
+    }
+   ],
+   "expression_indexes": [
+    {
+     "object": "app.customers",
+     "index_name": "customers_lower_idx",
+     "definition": "CREATE INDEX customers_lower_idx ON app.customers USING btree (lower((email)::text))"
+    }
+   ],
+   "partial_indexes": [
+    {
+     "object": "app.customers",
+     "index_name": "customers_mood_idx",
+     "definition": "CREATE INDEX customers_mood_idx ON app.customers USING btree (mood) WHERE (mood = 'happy'::app.mood)"
+    }
+   ],
+   "tables_with_many_indexes": []
+  },
+  "generated_columns": [
+   {
+    "object": "app.customers.fts",
+    "data_type": "tsvector",
+    "kind": "stored",
+    "expression": "to_tsvector('english'::regconfig, COALESCE((name)::text, ''::text))"
+   }
+  ],
+  "function_defaults": [
+   {
+    "default_expr": "now()",
+    "columns": 4
+   }
+  ],
+  "_flags": [
+   {
+    "severity": "high",
+    "code": "DEFERRABLE_FKS_UNSUPPORTED",
+    "message": "DEFERRABLE foreign keys are not supported; constraints are checked at statement time in CockroachDB. Check insert ordering in the application",
+    "count": 3,
+    "objects": [
+     "app.orders (orders_customer_id_fkey)",
+     "app.orders_2025 (orders_customer_id_fkey)",
+     "app.orders_default (orders_customer_id_fkey)"
+    ]
+   },
+   {
+    "severity": "high",
+    "code": "EXCLUSION_CONSTRAINTS_UNSUPPORTED",
+    "message": "EXCLUDE constraints are not supported; enforce in application or with a unique index on a derived column",
+    "count": 1,
+    "objects": [
+     "app.rooms (rooms_during_excl)"
+    ]
+   },
+   {
+    "severity": "medium",
+    "code": "NON_BTREE_INDEXES",
+    "message": "GIN, GiST, BRIN, SP-GiST or hash indexes; CockroachDB supports inverted indexes (JSONB, arrays, TSVECTOR, spatial) and no BRIN/hash/SP-GiST. Review each",
+    "count": 3,
+    "objects": [
+     "app.customers (customers_fts_idx gin)",
+     "app.customers (customers_email_idx hash)",
+     "app.rooms (rooms_during_excl gist)"
+    ]
+   },
+   {
+    "severity": "medium",
+    "code": "RLS_POLICIES",
+    "message": "Row-level security policies; CockroachDB supports RLS (v25.2+) with syntax differences. Each policy must be re-created and tested",
+    "count": 1,
+    "objects": [
+     "app.customers"
+    ]
+   },
+   {
+    "severity": "low",
+    "code": "GENERATED_COLUMNS",
+    "message": "Generated columns are supported (STORED and VIRTUAL) but MOLT Fetch needs a transformation or table-handling rule to skip them on load",
+    "count": 1,
+    "objects": [
+     "app.customers.fts"
+    ]
+   },
+   {
+    "severity": "low",
+    "code": "EXPRESSION_INDEXES",
+    "message": "Expression indexes are supported but the expression must be immutable in CockroachDB; review each",
+    "count": 1,
+    "objects": [
+     "app.customers (customers_lower_idx)"
+    ]
+   },
+   {
+    "severity": "info",
+    "code": "FKS_DEFERRED_TO_FINALIZE",
+    "message": "Foreign keys and secondary indexes are normally dropped for the bulk load and re-added in Finalize",
+    "count": 4,
+    "objects": null
+   }
+  ]
+ },
+ "C10_privileges": {
+  "roles": [
+   {
+    "role": "collector_ro_test",
+    "superuser": false,
+    "inherit": true,
+    "createrole": false,
+    "createdb": false,
+    "login": false,
+    "replication": false,
+    "bypassrls": false,
+    "conn_limit": -1,
+    "member_of": []
+   },
+   {
+    "role": "molt",
+    "superuser": true,
+    "inherit": true,
+    "createrole": false,
+    "createdb": false,
+    "login": true,
+    "replication": false,
+    "bypassrls": false,
+    "conn_limit": -1,
+    "member_of": []
+   },
+   {
+    "role": "mm_user",
+    "superuser": true,
+    "inherit": true,
+    "createrole": true,
+    "createdb": true,
+    "login": true,
+    "replication": true,
+    "bypassrls": true,
+    "conn_limit": -1,
+    "member_of": []
+   }
+  ],
+  "role_count": 3,
+  "login_roles": 2,
+  "superuser_roles": [
+   "mm_user",
+   "molt"
+  ],
+  "object_owners": [
+   {
+    "owner": "mm_user",
+    "relations": 21
+   }
+  ],
+  "schema_owners": [
+   {
+    "schema": "public",
+    "owner": "pg_database_owner",
+    "acl": [
+     "pg_database_owner=UC/pg_database_owner",
+     "=U/pg_database_owner"
+    ]
+   },
+   {
+    "schema": "app",
+    "owner": "mm_user",
+    "acl": []
+   },
+   {
+    "schema": "Legacy",
+    "owner": "mm_user",
+    "acl": []
+   }
+  ],
+  "default_privileges_count": 0,
+  "column_privileges_count": 2,
+  "column_privileges": [
+   {
+    "object": "app.customers.email",
+    "grantee": "collector_ro_test",
+    "privilege_type": "SELECT"
+   },
+   {
+    "object": "app.customers.id",
+    "grantee": "collector_ro_test",
+    "privilege_type": "SELECT"
+   }
+  ],
+  "_flags": [
+   {
+    "severity": "medium",
+    "code": "COLUMN_LEVEL_PRIVILEGES",
+    "message": "Column-level GRANTs are not supported in CockroachDB; use views or table-level grants",
+    "count": 2,
+    "objects": [
+     "app.customers.id",
+     "app.customers.email"
+    ]
+   },
+   {
+    "severity": "info",
+    "code": "ROLES_NOT_IN_DUMP",
+    "message": "Roles and passwords are not carried by MOLT or pg_dump; recreate users and grants on the target in Prepare",
+    "count": 2,
+    "objects": [
+     "mm_user",
+     "molt"
+    ]
+   }
+  ]
+ },
+ "C11_workload": {
+  "activity": {
+   "max_connections": 200,
+   "superuser_reserved_connections": 3,
+   "current_connections": 0,
+   "by_state": [],
+   "by_wait_event_type": [],
+   "by_application": [],
+   "by_database": [],
+   "distinct_client_hosts": 0,
+   "distinct_users": 0,
+   "longest_active_query_seconds": null,
+   "active_over_5_min": 0,
+   "longest_open_transaction_seconds": null,
+   "idle_in_transaction": 0,
+   "idle_in_transaction_max_seconds": null,
+   "waiting_on_locks": 0,
+   "backend_types": [
+    {
+     "backend_type": "client backend",
+     "n": 1
+    },
+    {
+     "backend_type": "walwriter",
+     "n": 1
+    },
+    {
+     "backend_type": "autovacuum launcher",
+     "n": 1
+    },
+    {
+     "backend_type": "logical replication launcher",
+     "n": 1
+    },
+    {
+     "backend_type": "io worker",
+     "n": 3
+    },
+    {
+     "backend_type": "background writer",
+     "n": 1
+    },
+    {
+     "backend_type": "checkpointer",
+     "n": 1
+    }
+   ]
+  },
+  "checkpoints": {
+   "bgwriter": {
+    "stats_reset": "2026-08-16T18:21:41.554572-05:00",
+    "buffers_alloc": 8289,
+    "buffers_clean": 0,
+    "maxwritten_clean": 0
+   },
+   "checkpointer": {
+    "num_done": 16,
+    "num_timed": 3114,
+    "sync_time": 45,
+    "write_time": 119628,
+    "stats_reset": "2026-08-16T18:21:41.554572-05:00",
+    "slru_written": 32,
+    "num_requested": 13,
+    "buffers_written": 1182,
+    "restartpoints_req": 0,
+    "restartpoints_done": 0,
+    "restartpoints_timed": 0
+   }
+  },
+  "database": {
+   "stats_reset": null,
+   "window_hours": 0.0,
+   "xact_commit": 209,
+   "xact_rollback": 1,
+   "commits_per_hour": 209000,
+   "rollback_ratio": 0.0048,
+   "cache_hit_ratio": 0.9999,
+   "tup_returned": 114338,
+   "tup_fetched": 52509,
+   "tup_inserted": 5600,
+   "tup_updated": 1152,
+   "tup_deleted": 413,
+   "deadlocks": 0,
+   "conflicts": 0,
+   "temp_files": 0,
+   "temp_bytes": 0,
+   "checksum_failures": 0,
+   "sessions": 19,
+   "sessions_abandoned": 0,
+   "sessions_fatal": 0,
+   "sessions_killed": 0,
+   "active_time_ms": 324.098,
+   "idle_in_transaction_time_ms": 0,
+   "parallel_workers_launched": 0
+  },
+  "statements": {
+   "available": false,
+   "reason": "pg_stat_statements extension is not installed in this database"
+  },
+  "tables": {
+   "window_start": null,
+   "window_hours": null,
+   "totals": {
+    "inserts": 2500,
+    "updates": 500,
+    "deletes": 0,
+    "hot_updates": 0,
+    "seq_scans": 20,
+    "idx_scans": 2000,
+    "live_rows": 5000,
+    "dead_rows": 500,
+    "writes_per_hour": null
+   },
+   "top_write_tables": [
+    {
+     "object": "app.orders_2025",
+     "inserts": 2000,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 4000,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": 0.0
+    },
+    {
+     "object": "app.customers",
+     "inserts": 500,
+     "updates": 500,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 1000,
+     "dead_rows": 500,
+     "writes_per_hour": null,
+     "churn_ratio": 0.5
+    },
+    {
+     "object": "app.hp",
+     "inserts": 0,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 0,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": null
+    },
+    {
+     "object": "app.hp0",
+     "inserts": 0,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 0,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": null
+    },
+    {
+     "object": "app.hp1",
+     "inserts": 0,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 0,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": null
+    },
+    {
+     "object": "app.mv_totals",
+     "inserts": 0,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 0,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": null
+    },
+    {
+     "object": "app.log_uniq",
+     "inserts": 0,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 0,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": null
+    },
+    {
+     "object": "app.log",
+     "inserts": 0,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 0,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": null
+    },
+    {
+     "object": "app.scratch",
+     "inserts": 0,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 0,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": null
+    },
+    {
+     "object": "app.ident",
+     "inserts": 0,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 0,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": null
+    },
+    {
+     "object": "app.parent",
+     "inserts": 0,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 0,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": null
+    },
+    {
+     "object": "app.orders_default",
+     "inserts": 0,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 0,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": null
+    },
+    {
+     "object": "Legacy.Accounts",
+     "inserts": 0,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 0,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": null
+    },
+    {
+     "object": "app.rooms",
+     "inserts": 0,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 0,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": null
+    },
+    {
+     "object": "app.events",
+     "inserts": 0,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 0,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": null
+    },
+    {
+     "object": "app.orders",
+     "inserts": 0,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 0,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": null
+    },
+    {
+     "object": "app.child",
+     "inserts": 0,
+     "updates": 0,
+     "deletes": 0,
+     "hot_updates": 0,
+     "live_rows": 0,
+     "dead_rows": 0,
+     "writes_per_hour": null,
+     "churn_ratio": null
+    }
+   ],
+   "top_seq_scan_tables": [],
+   "update_heavy_tables": [],
+   "never_analyzed_tables": 0,
+   "_flags": []
+  },
+  "wal": {
+   "available": true,
+   "stats_reset": "2026-08-16T18:21:41.554572-05:00",
+   "window_hours": 1603.0,
+   "wal_records": 104149,
+   "wal_fpi": 5048,
+   "wal_bytes": 33080904,
+   "wal_bytes_per_hour": 20637,
+   "wal_buffers_full": 0,
+   "current_wal_lsn": "4/C6C24110",
+   "wal_level": "replica",
+   "max_wal_size": "8GB",
+   "checkpoint_timeout": "15min"
+  }
+ },
+ "C12_cdc_prereqs": {
+  "settings": {
+   "archive_mode": "off",
+   "hot_standby": "on",
+   "logical_decoding_work_mem": "65536",
+   "max_logical_replication_workers": "4",
+   "max_replication_slots": "10",
+   "max_slot_wal_keep_size": "-1",
+   "max_sync_workers_per_subscription": "2",
+   "max_wal_senders": "10",
+   "max_worker_processes": "18",
+   "synchronous_commit": "on",
+   "track_commit_timestamp": "off",
+   "wal_keep_size": "0",
+   "wal_level": "replica",
+   "wal_receiver_status_interval": "10",
+   "wal_sender_timeout": "60000"
+  },
+  "wal_level_logical": false,
+  "in_recovery": false,
+  "current_role_has_replication": true,
+  "current_role_is_superuser": true,
+  "replication_slots": [],
+  "slots_used": 0,
+  "slots_free": 10,
+  "publications": [],
+  "subscriptions_count": 0,
+  "replica_identity_counts": [
+   {
+    "replica_identity": "default",
+    "tables": 12
+   }
+  ],
+  "tables_update_delete_not_replicable": [
+   "app.log",
+   "app.log_uniq",
+   "app.child",
+   "app.hp"
+  ],
+  "wal_senders_active": 0,
+  "_flags": [
+   {
+    "severity": "high",
+    "code": "WAL_LEVEL_NOT_LOGICAL",
+    "message": "wal_level is not logical; MOLT Replicator (pglogical mode) cannot stream changes until it is set (restart required; on RDS/Aurora set rds.logical_replication=1)",
+    "count": 1,
+    "objects": null
+   },
+   {
+    "severity": "high",
+    "code": "UPDATES_DELETES_NOT_REPLICABLE",
+    "message": "Tables with no PK and default replica identity, or REPLICA IDENTITY NOTHING; logical decoding cannot emit UPDATE/DELETE for them",
+    "count": 4,
+    "objects": [
+     "app.log",
+     "app.log_uniq",
+     "app.child",
+     "app.hp"
+    ]
+   }
+  ]
+ },
+ "C13_open_txn_ddl": {
+  "longest_open_transaction_seconds": null,
+  "transactions_open_over_5_min": 0,
+  "idle_in_transaction_sessions": 0,
+  "idle_in_transaction_max_seconds": null,
+  "prepared_transactions": 0,
+  "oldest_prepared_transaction_seconds": null,
+  "max_prepared_transactions": 0,
+  "lock_waiters_now": 0,
+  "advisory_locks_held_now": 0,
+  "exclusive_locks_held_now": 1,
+  "deadlocks_since_reset": 0,
+  "settings": {
+   "statement_timeout": "10min",
+   "lock_timeout": "5s",
+   "idle_in_transaction_session_timeout": "0",
+   "idle_session_timeout": "0",
+   "default_transaction_isolation": "read committed",
+   "default_transaction_read_only": "off",
+   "default_transaction_deferrable": "off",
+   "log_statement": "none",
+   "log_min_duration_statement": "-1",
+   "deadlock_timeout": "1s"
+  },
+  "ddl_frequency_note": "PostgreSQL does not record DDL history; see C11_workload.statements.feature_usage.ddl_calls (pg_stat_statements) and ask the customer about deploy cadence. Replicator must be paused for DDL.",
+  "_flags": [
+   {
+    "severity": "info",
+    "code": "DEFAULT_ISOLATION",
+    "message": "Source default isolation is read committed; CockroachDB defaults to SERIALIZABLE and supports READ COMMITTED (v23.2+). Decide per workload and plan retry handling",
+    "count": 1,
+    "objects": null
+   }
+  ]
+ },
+ "C14_features_extensions": {
+  "extensions": [
+   {
+    "extension": "citext",
+    "version": "1.8",
+    "schema": "public",
+    "crdb_note": "unsupported: use case-insensitive collation or lower() expression index"
+   },
+   {
+    "extension": "hstore",
+    "version": "1.8",
+    "schema": "public",
+    "crdb_note": "convert columns to JSONB"
+   },
+   {
+    "extension": "ltree",
+    "version": "1.3",
+    "schema": "public",
+    "crdb_note": "unsupported"
+   },
+   {
+    "extension": "plpgsql",
+    "version": "1.0",
+    "schema": "pg_catalog",
+    "crdb_note": "supported (PL/pgSQL subset)"
+   }
+  ],
+  "extension_count": 4,
+  "shared_preload_libraries": "",
+  "user_defined_types": [
+   {
+    "kind": "composite",
+    "n": 1
+   },
+   {
+    "kind": "domain",
+    "n": 1
+   },
+   {
+    "kind": "enum",
+    "n": 1
+   }
+  ],
+  "enums": [
+   {
+    "object": "app.mood",
+    "labels": 3
+   }
+  ],
+  "custom_text_search_configs": 0,
+  "custom_casts": 11,
+  "large_objects": 0,
+  "server_parameters": {
+   "array_nulls": "on",
+   "autovacuum": "on",
+   "autovacuum_max_workers": "3",
+   "backslash_quote": "safe_encoding",
+   "block_size": "8192",
+   "bytea_output": "hex",
+   "checkpoint_timeout": "900",
+   "client_encoding": "UTF8",
+   "data_checksums": "on",
+   "data_directory": "/opt/homebrew/var/postgresql@18",
+   "DateStyle": "ISO, MDY",
+   "default_toast_compression": "pglz",
+   "effective_cache_size": "4718592",
+   "effective_io_concurrency": "200",
+   "escape_string_warning": "on",
+   "extra_float_digits": "1",
+   "huge_pages": "off",
+   "IntervalStyle": "postgres",
+   "jit": "on",
+   "lc_messages": "en_US.UTF-8",
+   "lc_monetary": "en_US.UTF-8",
+   "lc_numeric": "en_US.UTF-8",
+   "lc_time": "en_US.UTF-8",
+   "maintenance_work_mem": "2097152",
+   "max_connections": "200",
+   "max_locks_per_transaction": "64",
+   "max_parallel_workers": "18",
+   "max_parallel_workers_per_gather": "4",
+   "max_pred_locks_per_transaction": "64",
+   "max_wal_size": "8192",
+   "max_worker_processes": "18",
+   "min_wal_size": "2048",
+   "password_encryption": "scram-sha-256",
+   "plan_cache_mode": "auto",
+   "random_page_cost": "1.1",
+   "search_path": "pg_catalog, public",
+   "segment_size": "131072",
+   "server_encoding": "UTF8",
+   "server_version": "18.4 (Homebrew)",
+   "session_preload_libraries": "",
+   "shared_buffers": "1572864",
+   "shared_preload_libraries": "",
+   "ssl": "off",
+   "standard_conforming_strings": "on",
+   "statement_timeout": "600000",
+   "synchronize_seqscans": "on",
+   "temp_buffers": "1024",
+   "TimeZone": "America/Chicago",
+   "transform_null_equals": "off",
+   "wal_block_size": "8192",
+   "work_mem": "262144",
+   "xmloption": "content"
+  },
+  "_flags": [
+   {
+    "severity": "high",
+    "code": "UNSUPPORTED_EXTENSIONS",
+    "message": "Extensions with no CockroachDB equivalent; every column, index and function that depends on them needs a conversion decision",
+    "count": 2,
+    "objects": [
+     "citext",
+     "ltree"
+    ]
+   },
+   {
+    "severity": "medium",
+    "code": "PARTIAL_OR_CONVERT_EXTENSIONS",
+    "message": "Extensions partially supported or needing a conversion step",
+    "count": 1,
+    "objects": [
+     "hstore"
+    ]
+   },
+   {
+    "severity": "low",
+    "code": "NON_UTC_SERVER_TIMEZONE",
+    "message": "Server timezone is America/Chicago; CockroachDB defaults to UTC and TIMESTAMP (without time zone) semantics differ from TIMESTAMPTZ. Verify application timezone handling",
+    "count": 1,
+    "objects": null
+   }
+  ]
+ },
+ "C15_network_target": {
+  "server_version": "18.4 (Homebrew)",
+  "server_version_num": 180004,
+  "flavor": "vanilla",
+  "in_recovery": false,
+  "listen_addresses": "*",
+  "port": "5432",
+  "ssl_enabled": "off",
+  "this_session_ssl": false,
+  "this_session_ssl_version": null,
+  "connected_via_unix_socket": true,
+  "max_connections": 200,
+  "current_connections": 1,
+  "database_bytes": 9549503,
+  "database_count": 3,
+  "tablespace_count": 2,
+  "data_checksums": "on",
+  "block_size": 8192,
+  "timezone": "America/Chicago",
+  "molt_fetch_supported_version": false,
+  "molt_fetch_version_note": "PostgreSQL 18 is newer than the MOLT Fetch documented support range (11-17); confirm with current MOLT release notes",
+  "target": {
+   "note": "Filled by Intake, not by the collector",
+   "target_deployment": null,
+   "target_tier": null,
+   "target_version": null,
+   "target_region": null,
+   "network_path": null,
+   "staging_bucket": null,
+   "private_connectivity_required": null
+  },
+  "all_databases": [
+   {
+    "database": "tpcc",
+    "bytes": 11562672655,
+    "encoding": "UTF8",
+    "collate": "en_US.UTF-8",
+    "allow_conn": true
+   },
+   {
+    "database": "molt_collector_test",
+    "bytes": 9549503,
+    "encoding": "UTF8",
+    "collate": "en_US.UTF-8",
+    "allow_conn": true
+   },
+   {
+    "database": "postgres",
+    "bytes": 7960255,
+    "encoding": "UTF8",
+    "collate": "en_US.UTF-8",
+    "allow_conn": true
+   }
+  ]
+ }
+}

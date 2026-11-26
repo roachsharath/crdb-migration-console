@@ -1,0 +1,368 @@
+{
+ "engine": "cockroachdb",
+ "engine_code": "CRDB",
+ "version": "CockroachDB CCL v26.2.5 (aarch64-apple-darwin21.2, built 2026/07/28 19:18:29, go1.25.5)",
+ "database": "molt_crdb_test",
+ "migration": {
+  "status": "ok",
+  "complexity": "A",
+  "effort_days": 6.4,
+  "routine_days": 0.1,
+  "approach": "BACKUP/RESTORE (Classic Bulk Load with downtime)",
+  "load_time_hours_import": 0.0,
+  "load_time_hours_copy": 0.0,
+  "sizing": {
+   "heuristic": true,
+   "nodes": 3,
+   "vcpus_total": 24,
+   "replicated_storage_gb": 0.0,
+   "recommended_tier": "Basic",
+   "tier_constraints": [],
+   "pooler_recommended": false
+  }
+ },
+ "counts": {
+  "MOLT-ready": 5,
+  "fix-then-MOLT": 2
+ },
+ "tables": [
+  {
+   "schema": "public",
+   "name": "customers",
+   "verdict": "MOLT-ready",
+   "rows": 0,
+   "size_bytes": 276892,
+   "write_rate_rps": 0,
+   "hits": [
+    {
+     "id": "R-ALL-004",
+     "severity": "info",
+     "topic": "scope",
+     "fix": "Empty table. Confirm whether it should be migrated or skipped.",
+     "doc": "",
+     "section": "C01",
+     "count": 1,
+     "effort_min": 0
+    },
+    {
+     "id": "R-ALL-101",
+     "severity": "info",
+     "topic": "secondary indexes during load",
+     "fix": "Fetch drop-on-target-and-recreate creates only PK and NOT NULL. Create secondary indexes in Finalize (after load) to avoid write amplification during IMPORT.",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/molt-fetch",
+     "section": "C09",
+     "count": 1,
+     "effort_min": 5
+    }
+   ]
+  },
+  {
+   "schema": "public",
+   "name": "events",
+   "verdict": "MOLT-ready",
+   "rows": 0,
+   "size_bytes": 276892,
+   "write_rate_rps": 0,
+   "hits": [
+    {
+     "id": "R-ALL-004",
+     "severity": "info",
+     "topic": "scope",
+     "fix": "Empty table. Confirm whether it should be migrated or skipped.",
+     "doc": "",
+     "section": "C01",
+     "count": 1,
+     "effort_min": 0
+    },
+    {
+     "id": "R-ALL-021",
+     "severity": "warn",
+     "topic": "sequential key (low write rate)",
+     "fix": "Acceptable at this write rate. Still remove the sequence dependency (Fetch does not migrate sequences); consider unique_rowid() default.",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/migration-strategy",
+     "section": "C03",
+     "count": 1,
+     "effort_min": 15
+    },
+    {
+     "id": "R-ALL-025",
+     "severity": "info",
+     "topic": "timestamp-leading index (low or unknown write rate)",
+     "fix": "A timestamp-led index writes to one range end. Fine at this write rate; if the rate is unknown (collector had no stats window) confirm in intake and consider a hash-sharded index only when inserts exceed ~50/s.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/hash-sharded-indexes",
+     "section": "C03",
+     "count": 1,
+     "effort_min": 0
+    }
+   ]
+  },
+  {
+   "schema": "public",
+   "name": "events_sharded",
+   "verdict": "MOLT-ready",
+   "rows": 0,
+   "size_bytes": 276892,
+   "write_rate_rps": 0,
+   "hits": [
+    {
+     "id": "R-ALL-004",
+     "severity": "info",
+     "topic": "scope",
+     "fix": "Empty table. Confirm whether it should be migrated or skipped.",
+     "doc": "",
+     "section": "C01",
+     "count": 1,
+     "effort_min": 0
+    },
+    {
+     "id": "R-ALL-021",
+     "severity": "warn",
+     "topic": "sequential key (low write rate)",
+     "fix": "Acceptable at this write rate. Still remove the sequence dependency (Fetch does not migrate sequences); consider unique_rowid() default.",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/migration-strategy",
+     "section": "C03",
+     "count": 1,
+     "effort_min": 15
+    },
+    {
+     "id": "R-ALL-101",
+     "severity": "info",
+     "topic": "secondary indexes during load",
+     "fix": "Fetch drop-on-target-and-recreate creates only PK and NOT NULL. Create secondary indexes in Finalize (after load) to avoid write amplification during IMPORT.",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/molt-fetch",
+     "section": "C09",
+     "count": 1,
+     "effort_min": 5
+    }
+   ]
+  },
+  {
+   "schema": "public",
+   "name": "ident",
+   "verdict": "MOLT-ready",
+   "rows": 0,
+   "size_bytes": 276892,
+   "write_rate_rps": 0,
+   "hits": [
+    {
+     "id": "R-ALL-004",
+     "severity": "info",
+     "topic": "scope",
+     "fix": "Empty table. Confirm whether it should be migrated or skipped.",
+     "doc": "",
+     "section": "C01",
+     "count": 1,
+     "effort_min": 0
+    },
+    {
+     "id": "R-ALL-021",
+     "severity": "warn",
+     "topic": "sequential key (low write rate)",
+     "fix": "Acceptable at this write rate. Still remove the sequence dependency (Fetch does not migrate sequences); consider unique_rowid() default.",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/migration-strategy",
+     "section": "C03",
+     "count": 1,
+     "effort_min": 15
+    }
+   ]
+  },
+  {
+   "schema": "public",
+   "name": "log",
+   "verdict": "fix-then-MOLT",
+   "rows": 0,
+   "size_bytes": 276892,
+   "write_rate_rps": 0,
+   "hits": [
+    {
+     "id": "R-ALL-004",
+     "severity": "info",
+     "topic": "scope",
+     "fix": "Empty table. Confirm whether it should be migrated or skipped.",
+     "doc": "",
+     "section": "C01",
+     "count": 1,
+     "effort_min": 0
+    },
+    {
+     "id": "R-ALL-010",
+     "severity": "fix",
+     "topic": "primary key required",
+     "fix": "MOLT Fetch shards by PK and Replicator needs one. Add a natural PK or a UUID column before migration; last resort `--skip-pk-check` (single batch, slow, no replication).",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/molt-fetch",
+     "section": "C02",
+     "count": 1,
+     "effort_min": 30
+    }
+   ]
+  },
+  {
+   "schema": "public",
+   "name": "orders",
+   "verdict": "fix-then-MOLT",
+   "rows": 0,
+   "size_bytes": 276892,
+   "write_rate_rps": 0,
+   "hits": [
+    {
+     "id": "R-ALL-004",
+     "severity": "info",
+     "topic": "scope",
+     "fix": "Empty table. Confirm whether it should be migrated or skipped.",
+     "doc": "",
+     "section": "C01",
+     "count": 1,
+     "effort_min": 0
+    },
+    {
+     "id": "R-ALL-021",
+     "severity": "warn",
+     "topic": "sequential key (low write rate)",
+     "fix": "Acceptable at this write rate. Still remove the sequence dependency (Fetch does not migrate sequences); consider unique_rowid() default.",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/migration-strategy",
+     "section": "C03",
+     "count": 1,
+     "effort_min": 15
+    },
+    {
+     "id": "R-ALL-080",
+     "severity": "fix",
+     "topic": "triggers",
+     "fix": "Triggers exist in CockroachDB (v24.3+, PL/pgSQL) but MOLT does not convert them and they must be disabled during load. Drop, load, re-create in Finalize after review; move audit triggers to changefeeds where possible.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/triggers",
+     "section": "C07",
+     "count": 1,
+     "effort_min": 45
+    },
+    {
+     "id": "R-ALL-100",
+     "severity": "info",
+     "topic": "FKs during load",
+     "fix": "Drop FKs before IMPORT for speed and to avoid ordering failures; re-add in Finalize (Finalize checklist).",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/migration-overview",
+     "section": "C09",
+     "count": 1,
+     "effort_min": 5
+    }
+   ]
+  },
+  {
+   "schema": "public",
+   "name": "uuids",
+   "verdict": "MOLT-ready",
+   "rows": 0,
+   "size_bytes": 276892,
+   "write_rate_rps": 0,
+   "hits": [
+    {
+     "id": "R-ALL-004",
+     "severity": "info",
+     "topic": "scope",
+     "fix": "Empty table. Confirm whether it should be migrated or skipped.",
+     "doc": "",
+     "section": "C01",
+     "count": 1,
+     "effort_min": 0
+    },
+    {
+     "id": "R-ALL-101",
+     "severity": "info",
+     "topic": "secondary indexes during load",
+     "fix": "Fetch drop-on-target-and-recreate creates only PK and NOT NULL. Create secondary indexes in Finalize (after load) to avoid write amplification during IMPORT.",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/molt-fetch",
+     "section": "C09",
+     "count": 1,
+     "effort_min": 5
+    }
+   ]
+  }
+ ],
+ "migration_hits": [
+  {
+   "id": "R-ALL-070",
+   "severity": "fix",
+   "topic": "sequences not migrated by Fetch",
+   "fix": "Create sequences on target in Convert; after final load run `SELECT setval('seq', <source last_value>+cache)` for each (Finalize checklist). Prefer unique_rowid()/UUID where possible.",
+   "doc": "https://docs.cockroachlabs.com/docs/molt/molt-fetch",
+   "section": "C06",
+   "count": 2,
+   "effort_min": 10
+  },
+  {
+   "id": "R-ALL-082",
+   "severity": "warn",
+   "topic": "routine conversion effort",
+   "fix": "Score with ora2pg-style levels (see scoring.md). Use Continuum Migration Assistant for PL/pgSQL where available; T-SQL and PL/SQL packages are manual rewrites into PL/pgSQL or app code.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/user-defined-functions",
+   "section": "C07",
+   "count": 31,
+   "effort_min": 62
+  },
+  {
+   "id": "R-ALL-091",
+   "severity": "warn",
+   "topic": "materialized views",
+   "fix": "Supported but not auto-refreshed. Recreate in Finalize; schedule REFRESH MATERIALIZED VIEW externally.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/views",
+   "section": "C08",
+   "count": 1,
+   "effort_min": 20
+  },
+  {
+   "id": "R-ALL-111",
+   "severity": "info",
+   "topic": "users and roles",
+   "fix": "Dumps, Fetch and BACKUP/RESTORE (database level) do not carry users. Generate a grants script in Prepare from the collector output.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/grant",
+   "section": "C10",
+   "count": 1,
+   "effort_min": 3
+  },
+  {
+   "id": "R-ALL-123",
+   "severity": "info",
+   "topic": "shadow test list",
+   "fix": "Copy top_sql into the Blueprint verify section; run each on the loaded target with EXPLAIN ANALYZE and compare latency.",
+   "doc": "https://docs.cockroachlabs.com/docs/molt/migration-strategy",
+   "section": "C11",
+   "count": 1,
+   "effort_min": 10
+  },
+  {
+   "id": "R-ALL-124",
+   "severity": "warn",
+   "topic": "query patterns that behave differently",
+   "fix": "COUNT(*) is a full scan (no stats shortcut), large OFFSET pagination is slow (use keyset), SKIP LOCKED is supported but semantics differ under SERIALIZABLE. Review each.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/performance-best-practices-overview",
+   "section": "C11",
+   "count": 1,
+   "effort_min": 20
+  },
+  {
+   "id": "R-ALL-130",
+   "severity": "info",
+   "topic": "sizing heuristic",
+   "fix": "HEURISTIC. Node count = max(3, ceil(total_size_bytes*3 (RF) / 2.5 TB per node), ceil(peak_qps / 8000 per 8-vCPU node)). Tier: Basic if <10 GB and <500 qps and no private connectivity; Standard if <~1 TB and bursty; Advanced/self-hosted otherwise or when PCR/private link/multi-region needed. Validate with a load test.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/recommended-production-settings",
+   "section": "C11",
+   "count": 1,
+   "effort_min": 0
+  },
+  {
+   "id": "R-CRDB-170",
+   "severity": "info",
+   "topic": "CRDB-to-CRDB path selection",
+   "fix": "No schema conversion needed. Pick transfer path by tier: Advanced <- BACKUP/RESTORE (downtime) or PCR (limited access, near-zero); Standard/Basic <- BACKUP/RESTORE; self-hosted <-> self-hosted <- BACKUP/RESTORE, LDR (table-level, live) or PCR. See recipes/crdb-*.md.",
+   "doc": "https://docs.cockroachlabs.com/docs/cockroachcloud/take-and-restore-self-managed-backups",
+   "section": "C15",
+   "count": 1,
+   "effort_min": 0
+  }
+ ],
+ "rule_errors": [],
+ "normalize_notes": [
+  "cockroachdb: unique_rowid() primary keys are reported as key_kind=unique_rowid, not as sequential hotspots",
+  "cockroachdb: change_bytes_per_hour and p99_txn_duration_s not collected; sessions = current, not peak",
+  "dropped 3 non-table relation(s) referenced by other sections (views/mviews): public.ident_id_seq, public.mv_totals, public.order_seq"
+ ]
+}

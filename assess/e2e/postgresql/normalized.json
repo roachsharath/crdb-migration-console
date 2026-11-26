@@ -1,0 +1,850 @@
+{
+ "engine": "postgresql",
+ "version": "PostgreSQL 18.4 (Homebrew) on aarch64-apple-darwin25.4.0, compiled by Apple clang version 21.0.0 (clang-2100.0.123.102), 64-bit",
+ "database": "molt_collector_test",
+ "collected_at": "2026-10-22T18:19:02+00:00",
+ "flavor": "vanilla",
+ "C01_object_inventory": {
+  "summary": {
+   "tables": 12,
+   "total_size_bytes": 737280,
+   "database_bytes": 9549503,
+   "total_rows": 2500
+  },
+  "tables": [
+   {
+    "schema": "Legacy",
+    "name": "Accounts",
+    "rows": 0,
+    "size_bytes": 8192,
+    "lob_bytes": 0,
+    "max_lob_bytes": 0,
+    "has_pk": true,
+    "unique_not_null_index": false,
+    "pk_columns": [
+     {
+      "name": "AcctId",
+      "type": "integer",
+      "position": 1,
+      "is_sequential": false,
+      "key_kind": "integer_app_assigned",
+      "sharded": false
+     }
+    ],
+    "columns": [
+     {
+      "name": "AcctId",
+      "type": "integer",
+      "category": "int4"
+     },
+     {
+      "name": "owner_id",
+      "type": "integer",
+      "category": "int4"
+     }
+    ],
+    "indexes": [
+     {
+      "name": "__primary__",
+      "type": "btree",
+      "primary": true,
+      "leading_type": "integer"
+     }
+    ],
+    "fks": [
+     {
+      "name": "Accounts_owner_id_fkey",
+      "to": "app.customers",
+      "cross_schema": true,
+      "cross_database": false,
+      "deferrable": false,
+      "on_delete": "no action",
+      "not_trusted": false
+     }
+    ],
+    "checks": [],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false
+   },
+   {
+    "schema": "app",
+    "name": "child",
+    "rows": 0,
+    "size_bytes": 8192,
+    "lob_bytes": 8192,
+    "max_lob_bytes": 0,
+    "has_pk": false,
+    "unique_not_null_index": false,
+    "pk_columns": [],
+    "columns": [
+     {
+      "name": "id",
+      "type": "integer",
+      "category": "int4"
+     }
+    ],
+    "indexes": [],
+    "fks": [],
+    "checks": [],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": true,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false
+   },
+   {
+    "schema": "app",
+    "name": "customers",
+    "rows": 500,
+    "size_bytes": 344064,
+    "lob_bytes": 8192,
+    "max_lob_bytes": 0,
+    "has_pk": true,
+    "unique_not_null_index": false,
+    "pk_columns": [
+     {
+      "name": "id",
+      "type": "integer",
+      "position": 1,
+      "is_sequential": true,
+      "key_kind": "sequence",
+      "sharded": false
+     }
+    ],
+    "columns": [
+     {
+      "name": "attrs",
+      "type": "hstore",
+      "category": "hstore"
+     },
+     {
+      "name": "doc",
+      "type": "json",
+      "category": "json"
+     },
+     {
+      "name": "fts",
+      "type": "tsvector",
+      "category": "fulltext",
+      "generated": true
+     },
+     {
+      "name": "id",
+      "type": "integer",
+      "category": "int4"
+     },
+     {
+      "name": "active_during",
+      "type": "tstzrange",
+      "category": "range"
+     },
+     {
+      "name": "balance",
+      "type": "money",
+      "category": "money"
+     },
+     {
+      "name": "cidr_block",
+      "type": "cidr",
+      "category": "network_other"
+     },
+     {
+      "name": "email",
+      "type": "app.email",
+      "udt_kind": "domain",
+      "category": "domain"
+     },
+     {
+      "name": "location",
+      "type": "point",
+      "category": "geometric"
+     },
+     {
+      "name": "name",
+      "type": "citext",
+      "category": "citext"
+     },
+     {
+      "name": "path",
+      "type": "ltree",
+      "category": "ltree"
+     },
+     {
+      "name": "pr",
+      "type": "app.price_range",
+      "udt_kind": "composite",
+      "category": "composite"
+     },
+     {
+      "name": "raw",
+      "type": "xml",
+      "category": "xml"
+     }
+    ],
+    "indexes": [
+     {
+      "name": "__primary__",
+      "type": "btree",
+      "primary": true,
+      "leading_type": "integer"
+     },
+     {
+      "name": "customers_created_at_idx",
+      "type": "btree",
+      "primary": false,
+      "leading_type": "timestamp",
+      "leading_column": "created_at"
+     },
+     {
+      "name": "customers_fts_idx",
+      "type": "gin",
+      "primary": false
+     },
+     {
+      "name": "customers_email_idx",
+      "type": "hash",
+      "primary": false
+     },
+     {
+      "name": "customers_lower_idx",
+      "type": "btree",
+      "primary": false,
+      "expression": true
+     },
+     {
+      "name": "customers_mood_idx",
+      "type": "btree",
+      "primary": false,
+      "partial": true
+     }
+    ],
+    "fks": [],
+    "checks": [],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": true,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false,
+    "update_ratio": 0.5
+   },
+   {
+    "schema": "app",
+    "name": "events",
+    "rows": 0,
+    "size_bytes": 16384,
+    "lob_bytes": 8192,
+    "max_lob_bytes": 0,
+    "has_pk": true,
+    "unique_not_null_index": false,
+    "pk_columns": [
+     {
+      "name": "ts",
+      "type": "timestamp with time zone",
+      "position": 1,
+      "is_sequential": true,
+      "key_kind": "temporal",
+      "sharded": false
+     }
+    ],
+    "columns": [],
+    "indexes": [
+     {
+      "name": "__primary__",
+      "type": "btree",
+      "primary": true,
+      "leading_type": "timestamptz"
+     }
+    ],
+    "fks": [],
+    "checks": [],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false
+   },
+   {
+    "schema": "app",
+    "name": "hp",
+    "rows": 0,
+    "size_bytes": 16384,
+    "lob_bytes": 0,
+    "max_lob_bytes": 0,
+    "has_pk": false,
+    "unique_not_null_index": false,
+    "pk_columns": [],
+    "columns": [
+     {
+      "name": "id",
+      "type": "integer",
+      "category": "int4"
+     }
+    ],
+    "indexes": [],
+    "fks": [],
+    "checks": [],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": true,
+    "partition_type": "hash",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false
+   },
+   {
+    "schema": "app",
+    "name": "ident",
+    "rows": 0,
+    "size_bytes": 8192,
+    "lob_bytes": 0,
+    "max_lob_bytes": 0,
+    "has_pk": true,
+    "unique_not_null_index": false,
+    "pk_columns": [
+     {
+      "name": "id",
+      "type": "integer",
+      "position": 1,
+      "is_sequential": true,
+      "key_kind": "identity",
+      "sharded": false
+     }
+    ],
+    "columns": [
+     {
+      "name": "id",
+      "type": "integer",
+      "category": "int4"
+     },
+     {
+      "name": "n",
+      "type": "integer",
+      "category": "int4"
+     }
+    ],
+    "indexes": [
+     {
+      "name": "__primary__",
+      "type": "btree",
+      "primary": true,
+      "leading_type": "integer"
+     }
+    ],
+    "fks": [],
+    "checks": [],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false
+   },
+   {
+    "schema": "app",
+    "name": "log",
+    "rows": 0,
+    "size_bytes": 8192,
+    "lob_bytes": 8192,
+    "max_lob_bytes": 0,
+    "has_pk": false,
+    "unique_not_null_index": false,
+    "pk_columns": [],
+    "columns": [],
+    "indexes": [],
+    "fks": [],
+    "checks": [],
+    "triggers": 0,
+    "rules": 1,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false
+   },
+   {
+    "schema": "app",
+    "name": "log_uniq",
+    "rows": 0,
+    "size_bytes": 16384,
+    "lob_bytes": 8192,
+    "max_lob_bytes": 0,
+    "has_pk": false,
+    "unique_not_null_index": true,
+    "pk_columns": [],
+    "columns": [
+     {
+      "name": "k",
+      "type": "integer",
+      "category": "int4"
+     }
+    ],
+    "indexes": [],
+    "fks": [],
+    "checks": [],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false
+   },
+   {
+    "schema": "app",
+    "name": "orders",
+    "rows": 2000,
+    "size_bytes": 253952,
+    "lob_bytes": 0,
+    "max_lob_bytes": 0,
+    "has_pk": true,
+    "unique_not_null_index": false,
+    "pk_columns": [
+     {
+      "name": "order_id",
+      "type": "bigint",
+      "position": 1,
+      "is_sequential": true,
+      "key_kind": "sequence",
+      "sharded": false
+     },
+     {
+      "name": "placed_at",
+      "type": "timestamp with time zone",
+      "position": 2,
+      "is_sequential": true,
+      "key_kind": "temporal",
+      "sharded": false
+     }
+    ],
+    "columns": [
+     {
+      "name": "customer_id",
+      "type": "integer",
+      "category": "int4"
+     }
+    ],
+    "indexes": [
+     {
+      "name": "__primary__",
+      "type": "btree",
+      "primary": true,
+      "leading_type": "bigint"
+     }
+    ],
+    "fks": [
+     {
+      "name": "orders_customer_id_fkey",
+      "to": "app.customers",
+      "cross_schema": false,
+      "cross_database": false,
+      "deferrable": true,
+      "on_delete": "no action",
+      "not_trusted": false
+     }
+    ],
+    "checks": [
+     {
+      "uses_function": false
+     }
+    ],
+    "triggers": 1,
+    "rules": 0,
+    "partitioned": true,
+    "partition_type": "range",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 1,
+    "exclusion_constraints": 0,
+    "foreign_table": false
+   },
+   {
+    "schema": "app",
+    "name": "parent",
+    "rows": 0,
+    "size_bytes": 16384,
+    "lob_bytes": 8192,
+    "max_lob_bytes": 0,
+    "has_pk": true,
+    "unique_not_null_index": false,
+    "pk_columns": [
+     {
+      "name": "id",
+      "type": "integer",
+      "position": 1,
+      "is_sequential": false,
+      "key_kind": "integer_app_assigned",
+      "sharded": false
+     }
+    ],
+    "columns": [
+     {
+      "name": "id",
+      "type": "integer",
+      "category": "int4"
+     }
+    ],
+    "indexes": [
+     {
+      "name": "__primary__",
+      "type": "btree",
+      "primary": true,
+      "leading_type": "integer"
+     }
+    ],
+    "fks": [],
+    "checks": [],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": true,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false
+   },
+   {
+    "schema": "app",
+    "name": "rooms",
+    "rows": 0,
+    "size_bytes": 24576,
+    "lob_bytes": 8192,
+    "max_lob_bytes": 0,
+    "has_pk": true,
+    "unique_not_null_index": false,
+    "pk_columns": [
+     {
+      "name": "id",
+      "type": "integer",
+      "position": 1,
+      "is_sequential": false,
+      "key_kind": "integer_app_assigned",
+      "sharded": false
+     }
+    ],
+    "columns": [
+     {
+      "name": "id",
+      "type": "integer",
+      "category": "int4"
+     },
+     {
+      "name": "during",
+      "type": "tstzrange",
+      "category": "range"
+     }
+    ],
+    "indexes": [
+     {
+      "name": "__primary__",
+      "type": "btree",
+      "primary": true,
+      "leading_type": "integer"
+     },
+     {
+      "name": "rooms_during_excl",
+      "type": "gist",
+      "primary": false
+     }
+    ],
+    "fks": [],
+    "checks": [],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 1,
+    "foreign_table": false
+   },
+   {
+    "schema": "app",
+    "name": "scratch",
+    "rows": 0,
+    "size_bytes": 16384,
+    "lob_bytes": 0,
+    "max_lob_bytes": 0,
+    "has_pk": true,
+    "unique_not_null_index": false,
+    "pk_columns": [
+     {
+      "name": "id",
+      "type": "integer",
+      "position": 1,
+      "is_sequential": false,
+      "key_kind": "integer_app_assigned",
+      "sharded": false
+     }
+    ],
+    "columns": [
+     {
+      "name": "id",
+      "type": "integer",
+      "category": "int4"
+     }
+    ],
+    "indexes": [
+     {
+      "name": "__primary__",
+      "type": "btree",
+      "primary": true,
+      "leading_type": "integer"
+     }
+    ],
+    "fks": [],
+    "checks": [],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": true,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false
+   }
+  ]
+ },
+ "C04_type_histogram": {
+  "range": 2,
+  "ltree": 1,
+  "citext": 1,
+  "composite": 1,
+  "domain": 1,
+  "network_other": 1,
+  "geometric": 1,
+  "money": 1,
+  "xml": 1,
+  "json": 1,
+  "hstore": 1,
+  "int4": 17,
+  "numeric_unbounded": 1,
+  "fulltext": 1,
+  "string": 12,
+  "timestamp": 6,
+  "bytea": 3,
+  "int8": 3,
+  "numeric": 3,
+  "jsonb": 2,
+  "enum": 1,
+  "array": 1
+ },
+ "C05_collation_identifiers": {
+  "default_collation": "en_US.UTF-8",
+  "mixed_case_identifiers": 5,
+  "custom_collations": 1,
+  "reserved_word_columns": 3
+ },
+ "C06_sequences_identity": {
+  "sequences": [
+   {
+    "name": "app.customers_id_seq",
+    "last_value": 500,
+    "owned_by": "app.customers.id",
+    "cache_size": 1
+   },
+   {
+    "name": "app.ident_id_seq",
+    "last_value": null,
+    "owned_by": "app.ident.id",
+    "cache_size": 1
+   },
+   {
+    "name": "app.order_seq",
+    "last_value": 2000,
+    "owned_by": null,
+    "cache_size": 20
+   }
+  ],
+  "identity_columns": 1
+ },
+ "C07_routines": {
+  "items": [
+   {
+    "name": "app.touch",
+    "kind": "function",
+    "language": "plpgsql",
+    "lines": 1,
+    "has_commit": false,
+    "score": null,
+    "dynamic_sql": false
+   },
+   {
+    "name": "app.add",
+    "kind": "function",
+    "language": "sql",
+    "lines": 1,
+    "has_commit": false,
+    "score": null,
+    "dynamic_sql": false
+   },
+   {
+    "name": "app.batch",
+    "kind": "procedure",
+    "language": "plpgsql",
+    "lines": 1,
+    "has_commit": true,
+    "score": null,
+    "dynamic_sql": false
+   }
+  ],
+  "scheduler_jobs": 0
+ },
+ "C08_storage_structures": {
+  "materialized_views": 1,
+  "synonyms": 0,
+  "dblinks": 0,
+  "multi_region_databases": 0,
+  "views": 1
+ },
+ "C10_privileges_roles": {
+  "roles": [
+   "collector_ro_test"
+  ],
+  "column_level_grants": 2
+ },
+ "C11_workload": {
+  "default_isolation": "read committed",
+  "peak_connections": 0,
+  "max_connections": 200,
+  "lock_wait_events_per_min": 0,
+  "change_bytes_per_hour": 20637,
+  "deadlocks": 0,
+  "rollback_ratio": 0.0048,
+  "statements_available": false,
+  "top_sql": []
+ },
+ "C12_cdc_prerequisites": {
+  "wal_level": "replica",
+  "free_replication_slots": 10,
+  "max_wal_senders": 10,
+  "is_replica": false,
+  "role_has_replication": true,
+  "tables_update_delete_not_replicable": [
+   "app.log",
+   "app.log_uniq",
+   "app.child",
+   "app.hp"
+  ]
+ },
+ "C13_long_txn_ddl": {
+  "oldest_open_txn_s": 0,
+  "prepared_transactions": 0
+ },
+ "C14_extensions_features": {
+  "extensions": [
+   "citext",
+   "hstore",
+   "ltree",
+   "plpgsql"
+  ],
+  "features": {
+   "advisory_locks": false,
+   "prepared_transactions": false
+  },
+  "user_defined_types": [
+   {
+    "kind": "composite",
+    "n": 1
+   },
+   {
+    "kind": "domain",
+    "n": 1
+   },
+   {
+    "kind": "enum",
+    "n": 1
+   }
+  ],
+  "enums": 1
+ },
+ "C15_network_target": {
+  "source_reachable": true,
+  "source_version_num": 180004,
+  "molt_fetch_supported_version": false,
+  "ssl_enabled": "off",
+  "flavor": "vanilla",
+  "database_bytes": 9549503,
+  "target_tier": "standard",
+  "target_vcpus": 24,
+  "target_regions": 1,
+  "needs_replication": true,
+  "downtime_tolerance_min": 30,
+  "rollback_required": true,
+  "bucket_available": true,
+  "private_connectivity_required": false,
+  "tables_online_during_load": false,
+  "molt_host_memory_gb": 16,
+  "transfer_path": "",
+  "exclude_tables": [
+   "legacy.remote_prices"
+  ]
+ },
+ "_normalize_notes": [
+  "postgresql: 4 child partitions folded into their parents (not listed as tables)",
+  "postgresql: max_lob_bytes not collected (toast bytes used as lob_bytes)",
+  "postgresql: only flagged columns are listed per table (C04.flagged_columns); plain int8/text/uuid columns are not enumerated",
+  "postgresql: per-table secondary index inventory is partial (non-btree, expression, partial and temporal-leading only)",
+  "postgresql: pg_stat_user_tables window unknown (stats never reset); write_rate_rps left absent",
+  "postgresql: same_row_update_ratio not derivable from pg_stat_user_tables",
+  "postgresql: sequence calls_per_sec not collected",
+  "postgresql: peak_connections is the value at collection time, not a peak; p99_txn_duration_s not collected",
+  "postgresql: ddl_per_day not derivable (no DDL history in PostgreSQL)",
+  "postgresql: listen_notify, temp_tables, cursors, ddl_in_txn, xa usage are not observable from catalogs; ask in intake",
+  "dropped 1 non-table relation(s) referenced by other sections (views/mviews): app.mv_totals"
+ ]
+}

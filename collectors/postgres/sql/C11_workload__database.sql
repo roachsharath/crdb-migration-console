@@ -1,0 +1,28 @@
+WITH d AS (SELECT to_jsonb(s) AS j FROM pg_stat_database s WHERE s.datname = current_database()),
+w AS (SELECT (j->>'stats_reset')::timestamptz AS reset, GREATEST(EXTRACT(EPOCH FROM (now() - (j->>'stats_reset')::timestamptz))/3600.0, 0.001) AS hours FROM d)
+SELECT json_build_object(
+  'stats_reset', (SELECT reset FROM w),
+  'window_hours', (SELECT round(hours::numeric,1) FROM w),
+  'xact_commit', (SELECT (j->>'xact_commit')::bigint FROM d),
+  'xact_rollback', (SELECT (j->>'xact_rollback')::bigint FROM d),
+  'commits_per_hour', (SELECT round(((j->>'xact_commit')::numeric / (SELECT hours FROM w)), 0) FROM d),
+  'rollback_ratio', (SELECT round((j->>'xact_rollback')::numeric / GREATEST((j->>'xact_commit')::numeric + (j->>'xact_rollback')::numeric, 1), 4) FROM d),
+  'cache_hit_ratio', (SELECT round((j->>'blks_hit')::numeric / GREATEST((j->>'blks_hit')::numeric + (j->>'blks_read')::numeric, 1), 4) FROM d),
+  'tup_returned', (SELECT (j->>'tup_returned')::bigint FROM d),
+  'tup_fetched', (SELECT (j->>'tup_fetched')::bigint FROM d),
+  'tup_inserted', (SELECT (j->>'tup_inserted')::bigint FROM d),
+  'tup_updated', (SELECT (j->>'tup_updated')::bigint FROM d),
+  'tup_deleted', (SELECT (j->>'tup_deleted')::bigint FROM d),
+  'deadlocks', (SELECT (j->>'deadlocks')::bigint FROM d),
+  'conflicts', (SELECT (j->>'conflicts')::bigint FROM d),
+  'temp_files', (SELECT (j->>'temp_files')::bigint FROM d),
+  'temp_bytes', (SELECT (j->>'temp_bytes')::bigint FROM d),
+  'checksum_failures', (SELECT (j->>'checksum_failures')::bigint FROM d),
+  'sessions', (SELECT (j->>'sessions')::bigint FROM d),
+  'sessions_abandoned', (SELECT (j->>'sessions_abandoned')::bigint FROM d),
+  'sessions_fatal', (SELECT (j->>'sessions_fatal')::bigint FROM d),
+  'sessions_killed', (SELECT (j->>'sessions_killed')::bigint FROM d),
+  'active_time_ms', (SELECT (j->>'active_time')::float8 FROM d),
+  'idle_in_transaction_time_ms', (SELECT (j->>'idle_in_transaction_time')::float8 FROM d),
+  'parallel_workers_launched', (SELECT (j->>'parallel_workers_launched')::bigint FROM d)
+);

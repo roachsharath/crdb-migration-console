@@ -1,0 +1,49 @@
+#cloud-config
+# Migration Method on one VM: Docker, the app image and Caddy (HTTPS on <public-ip>.sslip.io or MM_DOMAIN).
+# tools/deploy.sh fills in the __PLACEHOLDERS__ and passes this file as user data; progress is in
+# /var/log/cloud-init-output.log and the URL in /opt/mm/URL once Caddy is up.
+package_update: true
+packages:
+  - docker.io
+  - curl
+write_files:
+  - path: /opt/mm/deploy.env
+    permissions: "0600"
+    content: |
+      MM_IMAGE='__MM_IMAGE__'
+      MM_DOMAIN='__MM_DOMAIN__'
+      MM_TLS='__MM_TLS__'
+      GHCR_USER='__GHCR_USER__'
+      GHCR_TOKEN='__GHCR_TOKEN__'
+      MM_ADMIN_EMAIL='__MM_ADMIN_EMAIL__'
+      MM_ADMIN_PASSWORD='__MM_ADMIN_PASSWORD__'
+  - path: /opt/mm/start.sh
+    permissions: "0700"
+    content: |
+      #!/bin/bash
+      # (re)start the console and Caddy; safe to run again (e.g. after changing MM_IMAGE in deploy.env)
+      set -euo pipefail
+      . /opt/mm/deploy.env
+      if [ -z "$MM_DOMAIN" ]; then
+        ip=$(curl -fsS --max-time 5 https://checkip.amazonaws.com || curl -fsS --max-time 5 https://api.ipify.org)
+        MM_DOMAIN="$(echo "$ip" | tr -d '[:space:]').sslip.io"
+      fi
+      if [ -n "$GHCR_TOKEN" ]; then echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin; fi
+      # without a token, use the image if it was copied in (docker load over SSH); otherwise pull a public one
+      if [ -n "$GHCR_TOKEN" ] || ! docker image inspect "$MM_IMAGE" >/dev/null 2>&1; then
+        docker pull "$MM_IMAGE" || { echo "can't pull $MM_IMAGE: set GHCR_USER/GHCR_TOKEN, or copy it in and rerun /opt/mm/start.sh"; exit 1; }
+      fi
+      docker network inspect mm >/dev/null 2>&1 || docker network create mm
+      docker rm -f mm caddy >/dev/null 2>&1 || true
+      docker run -d --name mm --network mm --restart unless-stopped -v mm-data:/data \
+        -e MM_CONSOLE_SECURE_COOKIE=1 -e MM_ADMIN_EMAIL="$MM_ADMIN_EMAIL" -e MM_ADMIN_PASSWORD="$MM_ADMIN_PASSWORD" "$MM_IMAGE"
+      # acme: Let's Encrypt (HTTP challenge on port 80); internal: Caddy's own CA (browser warning, port 80 stays closed)
+      tls=""; [ "$MM_TLS" = internal ] && tls="tls internal"
+      printf '%s {\n\t%s\n\treverse_proxy mm:8790\n}\n' "$MM_DOMAIN" "$tls" > /opt/mm/Caddyfile
+      docker run -d --name caddy --network mm --restart unless-stopped -p 80:80 -p 443:443 \
+        -v caddy-data:/data -v /opt/mm/Caddyfile:/etc/caddy/Caddyfile:ro docker.io/library/caddy:2
+      echo "https://$MM_DOMAIN" > /opt/mm/URL
+      echo "Migration Console: https://$MM_DOMAIN"
+runcmd:
+  - systemctl enable --now docker
+  - /opt/mm/start.sh

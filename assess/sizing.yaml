@@ -1,0 +1,21 @@
+# Sizing constants for assess/sizing.py (mm size, the console's Sizing tab, the report).
+# Flat `key: value` lines only (read without PyYAML). Estimates until calibrated on real estates.
+overhead: 1.3                   # indexes, MVCC history and encoding on top of the source's application data
+rf: 3                           # replication factor (copies of every range)
+max_disk_util: 0.6              # keep disks under 60% full (compactions, rebalancing, node loss)
+growth: 1.5                     # data growth over the sizing horizon (1.5 = about 2 years)
+peak_factor: 3                  # peak statements/sec = average x this (replaced by AWR when the kit has it)
+qps_per_vcpu: 1000              # statements/sec one CockroachDB vCPU serves for typical OLTP
+oracle_cpu_factor: 2.0          # CockroachDB vCPUs per busy Oracle CPU (consensus, replication)
+vcpu_choices: [4, 8, 16, 32]    # node shapes to pick from; the smallest that keeps the node count low wins
+max_storage_per_node_tb: 2.5    # disk per node cap (decimal TB) so rebalancing and recovery stay quick
+disk_gib_per_vcpu: 320          # production checklist: 320 GiB per vCPU; bigger disks push vCPU per node up
+min_nodes: 3                    # minimum for resilience (per region when there are several regions)
+ram_gib_per_vcpu: 4             # production checklist: at least 4 GiB RAM per vCPU
+min_disk_gib: 100               # smallest disk per node worth provisioning
+iops_per_vcpu: 500              # production checklist: 500 IOPS (and 30 MB/s) per vCPU
+pooler_sessions_per_vcpu: 4     # more sessions than this x total vCPUs: put a connection pooler in front
+min_uptime_hours_for_medium: 168 # averages over 7+ days of uptime give Medium confidence
+import_mbps_per_8vcpu: 50       # bulk load rate (MB/s) per 8 target vCPUs when no rehearsal was measured
+standard_min_vcpus: 2           # CockroachDB Cloud Standard: smallest provisioned capacity
+standard_max_data_tb: 1         # above this much data (after growth), recommend Advanced

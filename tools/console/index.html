@@ -1,0 +1,1226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Migration Console</title>
+<style>
+:root{
+  --bg:#f2f3f5;--panel:#fff;--fg:#16191f;--muted:#5f6b7a;--line:#d5dbdb;--soft:#f8f8fa;
+  --nav:#1b1530;--nav-fg:#e8e4f5;--nav-muted:#a59fbf;--accent:#6933ff;--accent-ink:#fff;--accent-soft:#efe9ff;
+  --ok:#037f0c;--ok-soft:#e9f6ea;--warn:#8d6605;--warn-soft:#fff5d8;--bad:#d13212;--bad-soft:#fdeceb;--info:#0972d3;--info-soft:#e8f2fc;
+  --mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --bg:#0f1117;--panel:#181b23;--fg:#e9ebef;--muted:#9aa3b2;--line:#2b303b;--soft:#1e222b;
+  --nav:#120e22;--accent:#9f84ff;--accent-ink:#120e22;--accent-soft:#2a2245;
+  --ok:#5ad16b;--ok-soft:#163a1d;--warn:#f0c14b;--warn-soft:#3a3115;--bad:#ff7b6b;--bad-soft:#3d1b17;--info:#6cb2ff;--info-soft:#13293f;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+a{color:var(--info)}button,input,select,textarea{font:inherit;color:inherit}
+.hidden{display:none!important}
+/* sign in */
+.auth{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;background:linear-gradient(160deg,var(--nav) 0 38%,var(--bg) 38%)}
+.auth-card{width:100%;max-width:400px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:28px;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px}
+.logo{width:28px;height:28px;border-radius:7px;background:var(--accent);display:grid;place-items:center;color:var(--accent-ink);font-weight:800;font-size:13px}
+.auth h1{font-size:22px;margin:22px 0 4px}.auth p{color:var(--muted);margin:0 0 18px}
+label{display:block;font-weight:600;margin:12px 0 4px}label small{font-weight:400;color:var(--muted)}
+input,select,textarea{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:18px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:600;white-space:nowrap}
+.btn:hover{background:var(--soft)}.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}.btn.primary:hover{filter:brightness(1.08)}
+.btn.danger{color:var(--bad);border-color:var(--bad)}.btn.link{border:none;background:none;color:var(--info);padding:4px 6px}
+.btn.big{padding:10px 20px;font-size:15px}
+.err{background:var(--bad-soft);color:var(--bad);padding:8px 10px;border-radius:6px;margin-top:12px}
+/* shell */
+.top{height:48px;background:var(--nav);color:var(--nav-fg);display:flex;align-items:center;justify-content:space-between;padding:0 16px;position:sticky;top:0;z-index:5}
+.top .user{display:flex;gap:12px;align-items:center;color:var(--nav-muted);font-size:13px}.top .btn{background:transparent;color:var(--nav-fg);border-color:#3a3155;padding:4px 12px}
+.shell{display:flex;min-height:calc(100vh - 48px)}
+nav{width:230px;flex:none;background:var(--panel);border-right:1px solid var(--line);padding:14px 0}
+nav .sec{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:12px 20px 4px}
+nav a{display:block;padding:7px 20px;color:var(--fg);text-decoration:none;border-left:3px solid transparent}
+nav a:hover{background:var(--soft)}nav a.on{border-left-color:var(--accent);background:var(--accent-soft);font-weight:600}
+main{flex:1;min-width:0;padding:20px 28px 60px}
+.crumb{color:var(--muted);font-size:13px;margin-bottom:6px}.crumb a{color:var(--info);text-decoration:none}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.head h1{font-size:24px;margin:0}.head p{margin:4px 0 0;color:var(--muted)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:18px}
+.panel>.ph{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 18px;border-bottom:1px solid var(--line)}
+.panel>.ph h2{font-size:16px;margin:0}.panel>.pb{padding:16px 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.kv .k{color:var(--muted);font-size:12px}.kv .chip{white-space:normal}.kv .v{font-size:15px;font-weight:600;margin-top:2px;word-break:break-word}
+.stat .v{font-size:28px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600;background:var(--soft)}tr:last-child td{border-bottom:none}
+.tw{overflow-x:auto}.mono{font-family:var(--mono);font-size:12.5px}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:12px;font-size:12px;font-weight:600;background:var(--soft);color:var(--muted);white-space:nowrap}
+.chip:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}.chip.warn{background:var(--warn-soft);color:var(--warn)}.chip.bad{background:var(--bad-soft);color:var(--bad)}.chip.run{background:var(--info-soft);color:var(--info)}
+.empty{color:var(--muted);text-align:center;padding:30px}
+.steps{display:flex;gap:0;overflow-x:auto;padding:4px 0 8px}
+.step{flex:1;min-width:64px;padding:0 2px;text-align:center;position:relative;font-size:12px;color:var(--muted)}
+.step .dot{width:26px;height:26px;border-radius:50%;margin:0 auto 6px;display:grid;place-items:center;border:2px solid var(--line);background:var(--panel);font-weight:700;position:relative;z-index:1}
+.step:not(:last-child):after{content:"";position:absolute;top:13px;left:50%;width:100%;height:2px;background:var(--line)}
+.step.done .dot{background:var(--ok);border-color:var(--ok);color:#fff}.step.done:after{background:var(--ok)}
+.step.cur .dot{border-color:var(--accent);color:var(--accent)}.step.cur{color:var(--fg);font-weight:600}
+.step.blocked .dot{border-color:var(--bad);color:var(--bad)}.step.wait .dot{border-color:var(--warn);color:var(--warn)}
+.next{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;background:var(--accent-soft);border-radius:10px;padding:16px 18px}
+.next h3{margin:0 0 4px;font-size:16px}.next p{margin:0;color:var(--muted);max-width:760px}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:0 0 16px;overflow-x:auto}
+.tabs a{padding:9px 14px;text-decoration:none;color:var(--muted);border-bottom:3px solid transparent;white-space:nowrap;cursor:pointer}
+.tabs a.on{color:var(--fg);border-bottom-color:var(--accent);font-weight:600}
+.console{background:#0d0f14;color:#d6dbe4;font-family:var(--mono);font-size:12.5px;padding:12px 14px;border-radius:8px;max-height:460px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.checks{list-style:none;margin:0;padding:0}.checks li{display:flex;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}.checks li:last-child{border:none}
+.ico{width:18px;flex:none;font-weight:800}.ico.ok{color:var(--ok)}.ico.bad{color:var(--bad)}.ico.warn{color:var(--warn)}
+.checks .d{color:var(--muted);font-size:12.5px}
+.modal-bg{position:fixed;inset:0;background:rgba(10,8,20,.55);display:flex;align-items:flex-start;justify-content:center;padding:6vh 16px;z-index:20;overflow:auto}
+.modal{width:100%;max-width:640px;background:var(--panel);border-radius:12px;border:1px solid var(--line);box-shadow:0 20px 50px rgba(0,0,0,.3)}
+.modal .mh{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}.modal .mh h2{margin:0;font-size:18px}
+.modal .mb{padding:4px 20px 18px}.modal .mf{padding:12px 20px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.row3{display:grid;grid-template-columns:2fr 1fr;gap:12px}
+.seg{display:flex;gap:8px}.seg label{flex:1;margin:8px 0 0;border:1px solid var(--line);border-radius:8px;padding:10px;cursor:pointer;font-weight:600}
+.seg input{width:auto;margin-right:6px}.seg label:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.hint{color:var(--muted);font-size:12.5px;margin-top:4px}
+.callout{border-left:4px solid var(--info);background:var(--info-soft);padding:10px 14px;border-radius:6px;margin:10px 0}
+.callout.warn{border-color:var(--warn);background:var(--warn-soft)}.callout.ok{border-color:var(--ok);background:var(--ok-soft)}
+iframe.report{width:100%;height:75vh;border:1px solid var(--line);border-radius:8px;background:#fff}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;min-width:90px}.bar i{display:block;height:100%;background:var(--accent)}
+.toast{position:fixed;bottom:18px;right:18px;background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:8px;z-index:30;max-width:420px}
+@media (max-width:820px){nav{display:none}main{padding:16px}.row2,.row3{grid-template-columns:1fr}.top .user span{display:none}}
+</style>
+</head>
+<body>
+
+<!-- sign in / first-run setup -->
+<div id="auth" class="auth hidden">
+  <form class="auth-card" id="authForm" autocomplete="on">
+    <div class="brand"><span class="logo">MC</span>Migration Console</div>
+    <h1 id="authTitle">Sign in</h1>
+    <p id="authSub">Oracle → CockroachDB migrations, phase by phase.</p>
+    <div id="suWrap" class="hidden">
+      <label for="su_name">Your name</label><input id="su_name" autocomplete="name">
+    </div>
+    <label for="u" id="uLabel">Username or email</label><input id="u" name="username" autocomplete="username" required>
+    <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
+    <div id="p2wrap" class="hidden"><label for="p2">Confirm password</label><input id="p2" type="password" autocomplete="new-password"></div>
+    <div id="inviteWrap" class="hidden"><label for="su_inv">Invite code <small>(from the Cockroach Labs channel)</small></label><input id="su_inv" autocomplete="off"></div>
+    <div id="authErr" class="err hidden"></div>
+    <div style="margin-top:18px"><button class="btn primary big" style="width:100%;justify-content:center" id="authBtn">Sign in</button></div>
+    <p class="hint" id="authToggle" style="margin-top:14px;text-align:center"></p>
+    <p class="hint" id="authFoot" style="margin-top:6px">Runs on this machine only. Database passwords never leave it.</p>
+  </form>
+</div>
+
+<!-- app -->
+<div id="app" class="hidden">
+  <div class="top">
+    <div class="brand"><span class="logo">MC</span>Migration Console <span style="font-weight:400;color:var(--nav-muted);font-size:13px">· Oracle → CockroachDB</span></div>
+    <div class="user"><span id="who"></span><button class="btn" id="logout">Sign out</button></div>
+  </div>
+  <div class="shell">
+    <nav>
+      <div class="sec">Start here</div>
+      <a href="#/help" data-nav="help">How it works</a>
+      <div class="sec">Discover</div>
+      <a href="#/kit" data-nav="kit">Diagnostic kits</a>
+      <div class="sec">Explore</div>
+      <a href="#/app" data-nav="app">Application</a>
+      <a href="#/explore" data-nav="explore">Databases</a>
+      <div class="sec">Migrate</div>
+      <a href="#/dashboard" data-nav="dashboard">Dashboard</a>
+      <a href="#/endpoints" data-nav="endpoints">Endpoints</a>
+      <a href="#/tasks" data-nav="tasks">Migration tasks</a>
+      <div class="sec">Admin</div>
+      <a href="#/settings" data-nav="settings">Settings</a>
+    </nav>
+    <main id="view"></main>
+  </div>
+</div>
+<div id="modalRoot"></div>
+
+<script>
+"use strict";
+// Extensions (tools/console/ext/*.js) register here; see ext/README.md
+window.MMX = {pages: {}, nav: [], taskTabs: [], onTask: [], onAppTab: [], onTasks: [], onDashboard: []};
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const view = $("#view");
+let pollTimer = null, me = null;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {method: opts.method || "GET", headers: opts.body ? {"Content-Type": "application/json"} : {},
+                               body: opts.body ? JSON.stringify(opts.body) : undefined, credentials: "same-origin"});
+  if (r.status === 401 && !/^\/api\/(login|setup|signup)/.test(path)) { showAuth(); throw new Error("sign in"); }
+  const ct = r.headers.get("Content-Type") || "";
+  const data = ct.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) throw new Error(data.error || data || r.statusText);
+  return data;
+}
+function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 3800); }
+function chip(status) {
+  const m = {done:"ok", succeeded:"ok", ok:"ok", running:"run", "in-progress":"run", "waiting-approval":"warn", blocked:"bad", failed:"bad", "not-started":""};
+  const label = {done:"Done", succeeded:"Succeeded", running:"Running", "in-progress":"In progress", "waiting-approval":"Waiting for decision", blocked:"Blocked", failed:"Failed", "not-started":"Not started"}[status] || status;
+  return `<span class="chip ${m[status] ?? ""}">${esc(label)}</span>`;
+}
+
+/* ---------------- auth ---------------- */
+let setupMode = false, signupMode = false, signupOn = false;
+function authView() {
+  $("#suWrap").classList.toggle("hidden", !signupMode); $("#inviteWrap").classList.toggle("hidden", !signupMode);
+  $("#uLabel").textContent = signupMode ? "Cockroach Labs email" : setupMode ? "Username" : "Email or username";
+  $("#authTitle").textContent = setupMode ? "Create the administrator" : signupMode ? "Create your account" : "Sign in";
+  $("#authBtn").textContent = setupMode ? "Create and sign in" : signupMode ? "Create account" : "Sign in";
+  $("#p2wrap").classList.toggle("hidden", !(setupMode || signupMode));
+  $("#authToggle").innerHTML = signupOn && !setupMode ? (signupMode ? 'Already have an account? <a href="#" id="tg">Sign in</a>' : 'New here? <a href="#" id="tg">Create an account</a> with your @cockroachlabs.com email') : "";
+  if ($("#tg")) $("#tg").onclick = e => { e.preventDefault(); signupMode = !signupMode; $("#authErr").classList.add("hidden"); authView(); };
+}
+async function showAuth() {
+  clearInterval(pollTimer);
+  $("#app").classList.add("hidden"); $("#auth").classList.remove("hidden");
+  const s = await api("/api/setup").catch(() => ({needs_setup: false}));
+  setupMode = s.needs_setup; signupOn = !!s.signup;
+  if (s.mode === "sandbox") $("#authFoot").textContent = "Shared Cockroach Labs demo. Every account gets its own sandbox; the source is a lab Oracle database, not customer data.";
+  $("#authTitle").textContent = setupMode ? "Create the administrator" : "Sign in";
+  $("#authSub").textContent = setupMode ? "First run: choose a username and a password (10+ characters)." : "Oracle → CockroachDB migrations, phase by phase.";
+  $("#authBtn").textContent = setupMode ? "Create and sign in" : "Sign in";
+  $("#p2wrap").classList.toggle("hidden", !setupMode);
+  $("#p").autocomplete = setupMode ? "new-password" : "current-password";
+  authView();
+  $("#u").focus();
+}
+$("#authForm").addEventListener("submit", async e => {
+  e.preventDefault(); const err = $("#authErr"); err.classList.add("hidden");
+  if ((setupMode || signupMode) && $("#p").value !== $("#p2").value) { err.textContent = "Passwords don't match."; err.classList.remove("hidden"); return; }
+  try {
+    if (signupMode) await api("/api/signup", {method: "POST", body: {email: $("#u").value.trim(), name: $("#su_name").value.trim(), password: $("#p").value, invite: $("#su_inv").value.trim()}});
+    else await api(setupMode ? "/api/setup" : "/api/login", {method: "POST", body: {username: $("#u").value.trim(), password: $("#p").value}});
+    $("#p").value = ""; $("#p2").value = ""; start(); }
+  catch (x) { err.textContent = x.message; err.classList.remove("hidden"); }
+});
+$("#logout").onclick = async () => { await api("/api/logout", {method: "POST"}); showAuth(); };
+
+async function loadExtensions() {
+  if (window.__mmxLoaded) return; window.__mmxLoaded = true;
+  let list; try { list = await api("/api/ext"); } catch { return; }
+  for (const f of list.scripts || []) {
+    await new Promise(res => { const sc = document.createElement("script"); sc.src = "/ext/" + f; sc.onload = res; sc.onerror = res; document.body.appendChild(sc); });
+  }
+  for (const n of MMX.nav) {   // {sec: "Migrate", href, key, label}
+    const secs = [...document.querySelectorAll("nav .sec")]; const sec = secs.find(x => x.textContent.trim().toLowerCase() === n.sec.toLowerCase());
+    const a = document.createElement("a"); a.href = n.href; a.dataset.nav = n.key; a.textContent = n.label;
+    if (!sec) { document.querySelector("nav").appendChild(a); continue; }
+    let last = sec; while (last.nextElementSibling && last.nextElementSibling.tagName === "A") last = last.nextElementSibling;
+    last.after(a);
+  }
+}
+async function start() {
+  try { me = await api("/api/me"); } catch { return; }
+  await loadExtensions();
+  $("#auth").classList.add("hidden"); $("#app").classList.remove("hidden");
+  $("#who").textContent = me.name + (me.mode === "sandbox" ? (me.admin ? " · admin" : ` · sandbox ${me.sandbox_db}`) : ""); route();
+}
+window.addEventListener("hashchange", route);
+function route() {
+  clearInterval(pollTimer);
+  const h = location.hash.replace(/^#\/?/, "") || "help";
+  const [page, arg, tab] = h.split("/");
+  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.nav === (page === "task" ? "tasks" : page === "kitrun" ? "kit" : page)));
+  ({dashboard, endpoints, tasks, task: () => task(arg, tab || "overview"), kit, help, settings, app: appPage, explore: () => explorePage(arg), kitrun: () => kitReport(arg)}[page] || (MMX.pages[page] ? () => MMX.pages[page](arg, tab) : help))();
+}
+
+/* ---------------- dashboard ---------------- */
+async function dashboard() {
+  view.innerHTML = `<div class="head"><div><h1>Dashboard</h1><p>Move an Oracle schema to CockroachDB: connect, diagnose, plan, load, replicate, validate, cut over.</p></div></div><div id="d">Loading…</div>`;
+  const [eps, ts] = await Promise.all([api("/api/endpoints"), api("/api/tasks")]);
+  const running = ts.filter(t => t.job && t.job.status === "running").length, done = ts.filter(t => t.done === 12).length;
+  const src = eps.filter(e => e.engine === "oracle").length, tgt = eps.filter(e => e.engine === "cockroachdb").length;
+  const stepCard = (n, title, body, ok, href, cta) => `<div class="panel" style="margin:0"><div class="pb"><div class="kv"><div class="k">Step ${n}</div><div class="v">${title} ${ok ? '<span class="chip ok">Done</span>' : ""}</div></div><p class="hint" style="min-height:38px">${body}</p><a class="btn ${ok ? "" : "primary"}" href="${href}">${cta}</a></div></div>`;
+  $("#d").innerHTML = `
+    <div class="grid" style="margin-bottom:18px">
+      <div class="panel" style="margin:0"><div class="pb kv stat"><div class="k">Source endpoints</div><div class="v">${src}</div></div></div>
+      <div class="panel" style="margin:0"><div class="pb kv stat"><div class="k">Target endpoints</div><div class="v">${tgt}</div></div></div>
+      <div class="panel" style="margin:0"><div class="pb kv stat"><div class="k">Migration tasks</div><div class="v">${ts.length}</div></div></div>
+      <div class="panel" style="margin:0"><div class="pb kv stat"><div class="k">Running / completed</div><div class="v">${running} / ${done}</div></div></div>
+    </div>
+    <div class="panel"><div class="ph"><h2>Get started</h2></div><div class="pb"><div class="grid">
+      ${stepCard(1, "Diagnose the source", "Send the customer the read-only diagnostic kit, or run it yourself once a source endpoint exists.", false, "#/kit", "Diagnostic kit")}
+      ${me.mode === "sandbox" ? stepCard(2, "Check your endpoints", `Ready-made: the shared lab Oracle and your own CockroachDB database <span class="mono">${esc(me.sandbox_db || "")}</span>. Press Test connection on both.`, false, "#/endpoints", "Endpoints")
+        : stepCard(2, "Create endpoints", "One Oracle source (PDB service, optional CDB) and one CockroachDB target. Test both connections.", src && tgt, "#/endpoints", "Endpoints")}
+      ${stepCard(3, "Create a migration task", "Pick the endpoints, the Oracle schema and the downtime window.", ts.length > 0, "#/tasks", "Migration tasks")}
+      ${stepCard(4, "Run it step by step", "Each step unlocks the next: diagnose, plan, convert, load, replicate, validate, cut over.", done > 0, ts.length ? "#/task/" + encodeURIComponent(ts[0].name) : "#/tasks", "Open task")}
+    </div></div></div>
+    <div id="labPanel"></div>
+    ${ts.length ? `<div class="panel"><div class="ph"><h2>Recent tasks</h2><a class="btn link" href="#/tasks">View all</a></div>${taskTable(ts.slice(0, 5))}</div>` : ""}`;
+  labPanel($("#labPanel"));
+}
+async function labPanel(el) {
+  let lab; try { [lab, me] = await Promise.all([api("/api/lab"), api("/api/me")]); } catch { return; }
+  if (me.mode === "sandbox" && me.lab_schema_status !== "ready") {
+    el.innerHTML = `<div class="panel"><div class="ph"><h2>Lab controls</h2></div><div class="pb">
+      ${me.lab_schema_status === "creating" ? `<span class="chip run">Creating your lab Oracle schema ${esc(me.lab_schema)}…</span> <span class="hint">about a minute; this page refreshes</span>`
+        : `<div class="callout warn">Your lab Oracle schema <b>${esc(me.lab_schema)}</b> is ${esc(me.lab_schema_status)}.</div><button class="btn primary" id="mkSchema">Create my lab schema</button>`}</div></div>`;
+    if ($("#mkSchema", el)) $("#mkSchema", el).onclick = async () => { try { await api("/api/lab/schema", {method: "POST"}); } catch (x) { toast(x.message); } labPanel(el); };
+    if (me.lab_schema_status === "creating") setTimeout(() => { if (document.body.contains(el)) labPanel(el); }, 8000);
+    return;
+  }
+  if (lab.unavailable) { el.innerHTML = `<div class="panel"><div class="ph"><h2>Lab controls</h2></div><div class="pb"><div class="hint">${esc(lab.unavailable)}</div></div></div>`; return; }
+  if (lab.workload === undefined || lab.workload === null) return;
+  el.innerHTML = `<div class="panel"><div class="ph"><h2>Lab controls</h2><span class="hint">the source is a lab Oracle database, not customer data</span></div><div class="pb">
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+      <div>${me.mode === "sandbox" ? `<div class="hint">Your lab Oracle schema: <span class="mono">${esc(lab.schema)}</span> (copy of the demo schema with every object type)</div>` : ""}<b>Live writes on Oracle</b> ${lab.workload ? (lab.level === "heavy" ? '<span class="chip run">On (heavy): ~10 orders/s + updates + deletes</span>' : '<span class="chip run">On (light): ~1 order/s</span>') : '<span class="chip">Off</span>'}
+        <div class="hint">Turn on before an online migration so replication has changes to carry; turn off before cut-over (that's the write freeze).</div>
+        ${lab.replicating_task ? `<div class="hint">Replicating right now: <span class="mono">${esc(lab.replicating_task)}</span></div>` : ""}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">${lab.workload ? '<button class="btn" id="wlOff">Stop live writes</button>' : '<button class="btn" id="wlOn">Start light (~1/s)</button><button class="btn primary" id="wlHeavy">Start heavy (~10/s)</button>'}
+        ${me.mode === "sandbox" ? '<button class="btn danger" id="sbReset">Reset my sandbox</button>' : ""}</div></div></div></div>`;
+  const wl = async (a, level) => { try { await api("/api/lab/workload", {method: "POST", body: {action: a, level}}); toast(a === "start" ? `Live writes started (${level})` : "Live writes stopped"); } catch (x) { toast(x.message); } labPanel(el); };
+  if ($("#wlOn", el)) $("#wlOn", el).onclick = () => wl("start", "light");
+  if ($("#wlHeavy", el)) $("#wlHeavy", el).onclick = () => wl("start", "heavy");
+  if ($("#wlOff", el)) $("#wlOff", el).onclick = () => wl("stop");
+  if ($("#sbReset", el)) $("#sbReset", el).onclick = async () => {
+    if (!await confirmModal("Reset your sandbox?", `<p>Drops and re-creates your CockroachDB database <span class="mono">${esc(me.sandbox_db)}</span>. Your tasks stay listed; their target data is removed. The lab Oracle isn't touched.</p>`, "Reset")) return;
+    try { await api("/api/sandbox/reset", {method: "POST"}); toast("Sandbox reset"); } catch (x) { toast(x.message); } };
+}
+
+/* ---------------- endpoints ---------------- */
+async function endpoints() {
+  const locked = me.mode === "sandbox";
+  view.innerHTML = `<div class="crumb">Migrate › Endpoints</div><div class="head"><div><h1>Endpoints</h1><p>${locked ? `Every account starts with two lab endpoints: the lab Oracle (your schema <span class="mono">${esc(me.lab_schema)}</span>) and your own CockroachDB database. You can also add your own databases: Oracle on-prem or Amazon RDS, and CockroachDB Cloud or self-hosted.` : "Connection details for the Oracle source and the CockroachDB target. Passwords are stored on this machine only (file mode 600)."}</p></div><button class="btn primary" id="newEp">${locked ? "Add your own database" : "Create endpoint"}</button></div>
+    ${locked ? `<div class="callout">The shared console runs in AWS us-east-1, so it can reach databases with a <b>public address</b> (CockroachDB Cloud, a public RDS instance, a self-hosted cluster with a public endpoint). For on-prem or private-network databases, run <span class="mono">mm-console</span> inside that network.</div>` : ""}
+    <div class="panel" id="epList"><div class="pb">Loading…</div></div>`;
+  if ($("#newEp")) $("#newEp").onclick = () => epModal();
+  const eps = await api("/api/endpoints");
+  $("#epList").innerHTML = eps.length ? `<div class="tw"><table><tr><th>Identifier</th><th>Type</th><th>Engine</th><th>Server</th><th>Service / database</th><th>User</th><th>Last test</th><th></th></tr>
+    ${eps.map(e => `<tr><td><b>${esc(e.id)}</b><div class="hint">${esc(e.description || "")}</div></td><td>${e.engine === "oracle" ? "Source" : "Target"}</td>
+      <td>${e.engine === "oracle" ? "Oracle" + ({rds: " · Amazon RDS", onprem: " · on-prem / self-managed", other: " · other cloud"}[e.flavor] || "") : "CockroachDB" + ({"cloud-basic": " · Cloud Basic/Standard", "cloud-advanced": " · Cloud Advanced", selfhosted: " · self-hosted", local: " · local"}[e.deployment] || "")}${e.locked ? ' <span class="chip">lab</span>' : ""}</td><td class="mono">${esc(e.host)}:${esc(e.port || (e.engine === "oracle" ? 1521 : 26257))}</td>
+      <td class="mono">${esc(e.engine === "oracle" ? e.service + (e.cdb_service ? " (CDB " + e.cdb_service + ")" : "") : e.database || "defaultdb")}</td><td class="mono">${esc(e.username)}</td>
+      <td>${e.last_test ? (e.last_test.ok ? '<span class="chip ok">Successful</span>' : '<span class="chip bad">Failed</span>') + `<div class="hint">${esc(e.last_test.at)}</div>` : '<span class="chip">Not tested</span>'}</td>
+      <td style="white-space:nowrap"><button class="btn" data-test="${esc(e.id)}">Test connection</button> <a class="btn" href="#/explore/${encodeURIComponent(e.id)}">Explore</a>${e.locked ? "" : ` <button class="btn link" data-edit="${esc(e.id)}">Edit</button> <button class="btn link" data-del="${esc(e.id)}" style="color:var(--bad)">Delete</button>`}</td></tr>`).join("")}</table></div>`
+    : `<div class="empty">No endpoints yet. Create an Oracle source and a CockroachDB target.<div style="margin-top:12px"><button class="btn primary" onclick="epModal()">Create endpoint</button></div></div>`;
+  $("#epList").querySelectorAll("[data-test]").forEach(b => b.onclick = () => testModal(b.dataset.test));
+  $("#epList").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => epModal(eps.find(e => e.id === b.dataset.edit)));
+  $("#epList").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { if (confirm(`Delete endpoint ${b.dataset.del}? Tasks created from it keep their own copy.`)) { await api("/api/endpoints/" + b.dataset.del, {method: "DELETE"}); endpoints(); } });
+}
+function modal(title, body, foot) {
+  $("#modalRoot").innerHTML = `<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true"><div class="mh"><h2>${title}</h2><button class="btn link" data-close aria-label="Close">✕</button></div><div class="mb">${body}</div><div class="mf">${foot}</div></div></div>`;
+  $("#modalRoot").querySelectorAll("[data-close]").forEach(b => b.onclick = closeModal);
+  return $("#modalRoot .modal");
+}
+function closeModal() { $("#modalRoot").innerHTML = ""; }
+window.epModal = function (e = null) {
+  const isEdit = !!e; e = e || {engine: "oracle", port: "", sslmode: "verify-full"};
+  const m = modal(isEdit ? "Edit endpoint" : "Create endpoint", `
+    <div class="seg"><label><input type="radio" name="engine" value="oracle" ${e.engine === "oracle" ? "checked" : ""} ${isEdit ? "disabled" : ""}>Source: Oracle</label>
+    <label><input type="radio" name="engine" value="cockroachdb" ${e.engine === "cockroachdb" ? "checked" : ""} ${isEdit ? "disabled" : ""}>Target: CockroachDB</label></div>
+    <div class="row2"><div><label>Endpoint identifier</label><input id="f_id" value="${esc(e.id || "")}" ${isEdit ? "disabled" : ""} placeholder="acme-oracle-prod"><div class="hint">Lower-case letters, digits, dashes.</div></div>
+    <div><label>Description <small>(optional)</small></label><input id="f_desc" value="${esc(e.description || "")}"></div></div>
+    <div class="row3"><div><label>Server name</label><input id="f_host" value="${esc(e.host || "")}" placeholder="db.example.internal"></div><div><label>Port</label><input id="f_port" value="${esc(e.port || "")}" placeholder="1521"></div></div>
+    <div data-ora><div><label>Where does it run?</label><select id="f_flavor">${[["onprem","On-prem or self-managed (EC2, VM)"],["rds","Amazon RDS for Oracle"],["other","Other cloud (OCI, Azure, GCP)"]].map(([v,l]) => `<option value="${v}" ${e.flavor === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <div class="hint" id="h_flavor"></div></div>
+      <div class="row2"><div><label>PDB service name</label><input id="f_svc" value="${esc(e.service || "")}" placeholder="ORCLPDB1"></div>
+      <div><label>CDB service <small>(multitenant, online path)</small></label><input id="f_cdb" value="${esc(e.cdb_service || "")}" placeholder="ORCLCDB"></div></div>
+      <div class="hint">The migration user needs SELECT ANY TABLE, FLASHBACK ANY TABLE, SELECT ANY DICTIONARY, SELECT_CATALOG_ROLE, plus LOGMINING for online migrations (a common user such as C##MIGRATION_USER on multitenant).</div></div>
+    <div data-crdb><div><label>Deployment</label><select id="f_dep">${[["cloud-basic","CockroachDB Cloud: Basic or Standard"],["cloud-advanced","CockroachDB Cloud: Advanced"],["selfhosted","Self-hosted (secure cluster)"],["local","Local / insecure test cluster"]].map(([v,l]) => `<option value="${v}" ${e.deployment === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <div class="hint" id="h_dep"></div></div>
+      <div class="row2"><div><label>Database</label><input id="f_db" value="${esc(e.database || "")}" placeholder="appdb"></div>
+      <div><label>TLS mode</label><select id="f_ssl">${["verify-full","verify-ca","require","disable"].map(s => `<option ${e.sslmode === s ? "selected" : ""}>${s}</option>`).join("")}</select></div></div>
+      <div id="caWrap"><label>CA certificate <small>(PEM; needed for Cloud Advanced and self-hosted secure clusters)</small></label>
+      <textarea id="f_ca" rows="4" placeholder="${e.has_ca ? "a certificate is stored; paste a new one to replace it" : "-----BEGIN CERTIFICATE-----"}" style="font-family:var(--mono);font-size:12px"></textarea></div></div>
+    <div class="row2"><div><label>User name</label><input id="f_user" value="${esc(e.username || "")}" autocomplete="off"></div>
+    <div><label>Password</label><input id="f_pw" type="password" autocomplete="new-password" placeholder="${e.has_password ? "unchanged" : ""}"></div></div>
+    <div id="epErr" class="err hidden"></div>`,
+    `<button class="btn" data-close>Cancel</button><button class="btn" id="saveTest">Save and test</button><button class="btn primary" id="saveEp">${isEdit ? "Save" : "Create endpoint"}</button>`);
+  const HDEP = {"cloud-basic": "Host and port from the Cloud Console › Connect (port 26257). TLS verify-full with the public CA; no certificate needed. SQL user from Cloud Console › SQL Users.",
+                "cloud-advanced": "Host from Cloud Console › Connect. Download the cluster CA certificate there and paste it below; TLS verify-full.",
+                selfhosted: "Your load balancer or a node address. Paste the cluster CA (ca.crt) below; TLS verify-full. The user needs CREATE on the database.",
+                local: "For test clusters started with --insecure: TLS disable, user root, no password."};
+  const HFLAV = {onprem: "Needs network access from where the console runs. The migration user needs the grants above; Prepare writes a SYSDBA script for anything missing.",
+                 rds: "Use the RDS endpoint host, port 1521 and the DB name as the service. RDS has no SYSDBA: Prepare writes an rdsadmin script for the master user. CDB service only for RDS multitenant.",
+                 other: "Same as on-prem; make sure the listener is reachable and the user has the grants above."};
+  const sync = () => { const ora = (m.querySelector("input[name=engine]:checked") || {}).value === "oracle";
+    m.querySelector("[data-ora]").classList.toggle("hidden", !ora); m.querySelector("[data-crdb]").classList.toggle("hidden", ora);
+    $("#f_port").placeholder = ora ? "1521" : "26257";
+    $("#h_dep").textContent = HDEP[$("#f_dep").value]; $("#h_flavor").textContent = HFLAV[$("#f_flavor").value];
+    $("#caWrap").classList.toggle("hidden", ["cloud-basic", "local"].includes($("#f_dep").value) && !e.has_ca); };
+  $("#f_dep").onchange = () => { const d = $("#f_dep").value; if (!isEdit) { $("#f_ssl").value = d === "local" ? "disable" : "verify-full"; if (!$("#f_port").value) $("#f_port").placeholder = "26257"; } sync(); };
+  $("#f_flavor").onchange = sync;
+  m.querySelectorAll("input[name=engine]").forEach(r => r.onchange = sync); sync();
+  m.querySelectorAll("[data-close]").forEach(b => b.onclick = closeModal);
+  const save = async test => {
+    const engine = m.querySelector("input[name=engine]:checked").value;
+    const body = {id: $("#f_id").value.trim(), engine, role: engine === "oracle" ? "source" : "target", description: $("#f_desc").value, host: $("#f_host").value.trim(),
+                  port: $("#f_port").value.trim(), service: $("#f_svc").value.trim(), cdb_service: $("#f_cdb").value.trim(), database: $("#f_db").value.trim(),
+                  sslmode: $("#f_ssl").value, username: $("#f_user").value.trim(), password: $("#f_pw").value,
+                  deployment: engine === "cockroachdb" ? $("#f_dep").value : undefined, flavor: engine === "oracle" ? $("#f_flavor").value : undefined,
+                  ca_pem: engine === "cockroachdb" ? $("#f_ca").value.trim() : ""};
+    try { await api("/api/endpoints", {method: "POST", body}); closeModal(); if (test) testModal(body.id); else { toast("Endpoint saved"); endpoints(); } }
+    catch (x) { $("#epErr").textContent = x.message; $("#epErr").classList.remove("hidden"); }
+  };
+  $("#saveEp").onclick = () => save(false); $("#saveTest").onclick = () => save(true);
+};
+async function testModal(id) {
+  modal(`Test connection: ${esc(id)}`, `<p class="hint">Connecting from the migration toolbox (the same place MOLT will run)…</p><div id="tr"><div class="console">waiting for the database…</div></div>`, `<button class="btn" data-close>Close</button>`);
+  try {
+    const r = await api(`/api/endpoints/${id}/test`, {method: "POST"});
+    $("#tr").innerHTML = `<div class="callout ${r.ok ? "ok" : "warn"}"><b>${r.ok ? "Connection successful" : "Connection failed"}</b> · ${r.seconds}s</div>
+      <ul class="checks">${r.checks.map(c => `<li><span class="ico ${c.ok ? "ok" : c.warn ? "warn" : "bad"}">${c.ok ? "✓" : c.warn ? "!" : "✗"}</span><div><div>${esc(c.name)}</div><div class="d mono">${esc(c.detail)}</div></div></li>`).join("")}</ul>
+      <p class="hint">"!" items only matter for the online (replication) path; the Prepare step writes the DBA script for them.</p>`;
+  } catch (x) { $("#tr").innerHTML = `<div class="err">${esc(x.message)}</div>`; }
+  if (location.hash.startsWith("#/endpoints")) endpoints();
+}
+
+/* ---------------- tasks ---------------- */
+function taskTable(ts) {
+  if (!ts.length) return `<div class="empty">No migration tasks yet.</div>`;
+  const n = x => x == null ? "–" : Number(x).toLocaleString();
+  const app = s => { const p = (s.app || {}).proof; return p ? `${p.match || 0}/${p.statements}` : "–"; };
+  const tot = ts.filter(t => !t.error).reduce((a, t) => a + ((t.state.load || {}).rows || 0), 0);
+  return `<div class="tw"><table><tr><th>Task</th><th>Schema</th><th>Path</th><th>Progress</th><th>Current step</th><th>Rows loaded</th><th>Validation</th><th>App SQL proven</th><th>Status</th></tr>
+    ${ts.map(t => t.error ? `<tr><td>${esc(t.name)}</td><td colspan=8 class="hint">${esc(t.error)}</td></tr>` : `<tr>
+      <td><a href="#/task/${encodeURIComponent(t.name)}"><b>${esc(t.name)}</b></a><div class="hint">${esc(t.customer || "")}</div></td><td class="mono">${esc(t.state.schema || "")}</td>
+      <td>${esc(t.state.path || (t.state.recommended_path ? t.state.recommended_path + " (recommended)" : "–"))}</td>
+      <td><div class="bar"><i style="width:${Math.round(t.done / 12 * 100)}%"></i></div><div class="hint">${t.done}/12</div></td>
+      <td>${t.next ? esc(t.next.label || LABELS[t.next.key]) : "Complete"}</td>
+      <td>${n((t.state.load || {}).rows)}</td>
+      <td>${t.state.verify ? (t.state.verify.ok ? '<span class="chip ok">match</span>' : '<span class="chip warn">differences</span>') : "–"}</td>
+      <td>${app(t.state)}</td>
+      <td>${t.job && t.job.status === "queued" ? chip("queued") : t.job && t.job.status === "running" ? chip("running") : t.next ? chip(t.next.status) : chip("done")}</td></tr>`).join("")}
+    ${ts.length > 1 ? `<tr><td colspan=5 class="hint">${ts.length} tasks</td><td><b>${n(tot)}</b></td><td colspan=3></td></tr>` : ""}</table></div>`;
+}
+const LABELS = {intake:"Create", collect:"Diagnose", assess:"Assess", design:"Decide path", convert:"Convert schema", prepare:"Prepare", load:"Full load", replicate:"Replicate (CDC)", finalize:"Finalize", verify:"Validate", cutover:"Cut over", retire:"Retire"};
+async function tasks() {
+  view.innerHTML = `<div class="crumb">Migrate › Migration tasks</div><div class="head"><div><h1>Migration tasks</h1><p>One task moves one Oracle schema to one CockroachDB database.</p></div><button class="btn primary" id="newTask">Create task</button></div><div class="panel" id="tl"><div class="pb">Loading…</div></div>`;
+  $("#newTask").onclick = taskModal;
+  const load = async () => { const ts = await api("/api/tasks"); $("#tl").innerHTML = taskTable(ts); return ts; };
+  const ts = await load();
+  MMX.onTasks.forEach(fn => { try { fn(ts); } catch (e) { console.error(e); } });
+  if (ts.length > 1) {
+    const b = document.createElement("button"); b.className = "btn"; b.textContent = "One click on every task"; b.style.marginRight = "8px";
+    $("#newTask").before(b);
+    b.onclick = async () => {
+      const todo = ts.filter(t => !t.error && t.next && !["cutover", "retire"].includes(t.next.key) && !(t.job && ["running", "queued"].includes(t.job.status)));
+      if (!todo.length) return toast("Every task is at the cut-over gate or done");
+      let frozen = false;
+      const ok = await confirmModal(`One click on ${todo.length} tasks`, `<p>Each task runs its remaining steps (diagnostic, path, conversion, load, replication for online tasks, validation, application check) and stops at the cut-over gate. The console runs a few at a time and queues the rest.</p>
+        <div class="callout warn">Offline tasks copy a frozen source. Tick this only if the application has stopped writing to those schemas; online tasks keep replicating live writes.</div>
+        <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="frz" style="width:auto"> Writes to the offline schemas are frozen</label>`, "Run all",
+        () => { frozen = $("#frz").checked; return true; });
+      if (!ok) return;
+      for (const t of todo) { try { await api(`/api/tasks/${encodeURIComponent(t.name)}/run`, {method: "POST", body: {action: ["auto"], confirmed: frozen}}); } catch (x) { toast(`${t.name}: ${x.message}`); } }
+      toast(`${todo.length} tasks started`); load();
+    };
+  }
+  pollTimer = setInterval(() => { if (location.hash.startsWith("#/tasks")) load(); else clearInterval(pollTimer); }, 8000);
+}
+async function taskModal() {
+  const eps = await api("/api/endpoints");
+  const src = eps.filter(e => e.engine === "oracle"), tgt = eps.filter(e => e.engine === "cockroachdb");
+  if (!src.length || !tgt.length) { modal("Create task", `<div class="callout warn">Create and test an Oracle source endpoint and a CockroachDB target endpoint first.</div>`, `<button class="btn" data-close>Close</button><a class="btn primary" href="#/endpoints" onclick="closeModal()">Go to endpoints</a>`); return; }
+  const opt = (l) => l.map(e => `<option value="${esc(e.id)}">${esc(e.id)} · ${esc(e.host)}${e.last_test && e.last_test.ok ? " ✓" : ""}</option>`).join("");
+  const m = modal("Create migration task", `
+    ${me.mode === "sandbox" ? `<div class="callout">Lab endpoints: your own Oracle schema <b>${esc(me.lab_schema)}</b> and your database <span class="mono">${esc(me.sandbox_db)}</span>, or pick your own databases. Your name is added to the task identifier.</div>` : ""}
+    <div class="row2"><div><label>Task identifier</label><input id="t_name" placeholder="acme-orders"></div><div><label>Customer</label><input id="t_cust" placeholder="Acme Retail"></div></div>
+    <div class="row2"><div><label>Source endpoint</label><select id="t_src">${opt(src)}</select></div><div><label>Target endpoint</label><select id="t_tgt">${opt(tgt)}</select></div></div>
+    <div class="row2"><div><label>Oracle schema(s) to migrate</label><input id="t_schema" placeholder="APP"><div class="hint" id="t_schema_hint"></div></div>
+      <div><label>Allowed downtime <small>(minutes)</small></label><input id="t_dt" type="number" min="0" placeholder="30"><div class="hint">Drives the offline/online recommendation.</div></div></div>
+    <div class="row2"><div><label>CockroachDB deployment</label><select id="t_tier"><option value="self-hosted">Self-hosted</option><option value="advanced">Cloud Advanced / Mission Critical</option><option value="standard">Cloud Standard</option><option value="basic">Cloud Basic</option></select></div>
+      <div><label>Application users <small>(optional)</small></label><input id="t_au" placeholder="APP,APP_RW"><div class="hint">Full load waits for their open transactions.</div></div></div>
+    <details id="t_appl" style="margin:10px 0"><summary style="cursor:pointer">Application login <small>(optional, for proving PL/SQL and application SQL)</small></summary>
+      <div class="hint" style="margin:6px 0">An Oracle user that can run the schema's code and statements, usually the schema owner or the application's user. Without it, PL/SQL compiles but can't be proven. The lab and shared sources don't need it.</div>
+      <div class="row2"><div><label>User</label><input id="t_apu" placeholder="APP" autocomplete="off"></div><div><label>Password</label><input id="t_app" type="password" autocomplete="new-password"></div></div></details>
+    <div id="tErr" class="err hidden"></div>`,
+    `<button class="btn" data-close>Cancel</button><button class="btn primary" id="mkTask">Create task</button>`);
+  m.querySelectorAll("[data-close]").forEach(b => b.onclick = closeModal);
+  const syncSchema = () => {
+    const lab = me.mode === "sandbox" && !me.admin && $("#t_src").value === "lab-oracle";
+    const shared = src.find(e => e.id === $("#t_src").value && e.schemas && e.schemas.length);
+    $("#t_schema").readOnly = lab; if (lab) $("#t_schema").value = me.lab_schema;
+    if (shared && !lab) $("#t_schema").value = shared.schemas.join(", ");
+    $("#t_schema_hint").textContent = lab ? (me.lab_schema_status === "ready" ? "your own copy of the lab schema" : `your lab schema is ${me.lab_schema_status}; see Dashboard › Lab controls`)
+      : shared ? `${shared.description}: one task per schema is created (remove the ones you don't want)` : "the Oracle owner whose tables you migrate; several, comma-separated, make one task each";
+  };
+  $("#t_src").onchange = syncSchema; syncSchema();
+  $("#mkTask").onclick = async () => {
+    const b = {name: $("#t_name").value.trim(), customer: $("#t_cust").value.trim(), source: $("#t_src").value, target: $("#t_tgt").value,
+               schema: $("#t_schema").value.trim(), downtime_minutes: $("#t_dt").value, tier: $("#t_tier").value, app_users: $("#t_au").value.trim(),
+               app_username: $("#t_apu").value.trim(), app_password: $("#t_app").value};
+    $("#mkTask").disabled = true;
+    const schemas = b.schema.split(/[\s,]+/).map(x => x.trim().toUpperCase()).filter(Boolean);
+    if (schemas.length <= 1) {
+      try { const r = await api("/api/tasks", {method: "POST", body: b}); closeModal(); location.hash = "#/task/" + encodeURIComponent(r.name || b.name); }
+      catch (x) { $("#tErr").textContent = x.message; $("#tErr").classList.remove("hidden"); $("#mkTask").disabled = false; }
+      return;
+    }
+    const errs = [];   // one task per schema: <name>-<schema without its prefix>
+    for (const sc of schemas) {
+      const short = sc.toLowerCase().replace(/^[a-z0-9]+_/, "").replace(/[^a-z0-9]+/g, "-");
+      try { await api("/api/tasks", {method: "POST", body: {...b, schema: sc, name: `${b.name}-${short}`.slice(0, 40)}}); } catch (x) { errs.push(`${sc}: ${x.message}`); }
+    }
+    if (errs.length) { $("#tErr").textContent = errs.join("; "); $("#tErr").classList.remove("hidden"); $("#mkTask").disabled = false; return; }
+    closeModal(); location.hash = "#/tasks"; route();
+  };
+}
+
+/* ---------------- task detail ---------------- */
+const NEXT_TEXT = {
+  collect: ["Run the diagnostic", "Read-only queries on Oracle's data dictionary: objects, types, PL/SQL, workload, replication prerequisites. Produces the readiness report, the leftover list and a recommended path.", "Run diagnostic"],
+  assess: ["Run the diagnostic", "Finishes the assessment.", "Run diagnostic"],
+  convert: ["Convert the schema", "Exports the Oracle DDL (read-only), converts it with MOLT plus the Oracle fixes, and test-applies it on a scratch database.", "Convert schema"],
+  prepare: ["Prepare source and target", "Checks Oracle's prerequisites (writes a DBA script if anything is missing; never changes Oracle) and creates the target tables.", "Prepare"],
+  load: ["Run the full load", "MOLT Fetch for tables with a primary key, a separate pass for tables without one, and a side-load for Oracle object types. Records the starting SCN.", "Start full load"],
+  replicate: ["Start replication (CDC)", "MOLT Replicator reads Oracle LogMiner from the load's SCN and applies changes continuously.", "Start replication"],
+  finalize: ["Finalize the schema", "Creates secondary indexes and defaults. Foreign keys and sequences wait for cut-over while replication runs.", "Finalize"],
+  verify: ["Validate the data", "Row-by-row comparison with MOLT Verify, plus row counts for tables MOLT can't verify.", "Validate"],
+  cutover: ["Cut over", "Freeze writes, drain replication, reload unreplicable tables, final validation, foreign keys and sequences, then switch the application.", "Start cut-over"],
+  retire: ["Retire the source", "Confirms nothing is still connected to the Oracle schema and hands over the cleanup script.", "Retire"],
+};
+async function task(name, tab) {
+  name = decodeURIComponent(name);
+  view.innerHTML = `<div class="crumb"><a href="#/tasks">Migration tasks</a> › ${esc(name)}</div><div id="tk">Loading…</div>`;
+  let t;
+  try { t = await api("/api/tasks/" + encodeURIComponent(name)); } catch (x) { $("#tk").innerHTML = `<div class="err">${esc(x.message)}</div>`; return; }
+  const running = t.job && t.job.status === "running";
+  const cur = t.next ? t.next.key : null;
+  const steps = t.phases.map((p, i) => `<div class="step ${p.status === "done" ? "done" : p.status === "blocked" ? "blocked" : p.status === "waiting-approval" ? "wait" : p.key === cur ? "cur" : ""}" title="${esc(p.evidence || "")}">
+      <div class="dot">${p.status === "done" ? "✓" : i}</div>${esc(p.label)}</div>`).join("");
+  let next = "";
+  if (!t.next) next = `<div class="next"><div><h3>Migration complete</h3><p>All twelve steps are done. Keep the Oracle cleanup script for the DBA.</p></div><a class="btn" href="#/task/${encodeURIComponent(name)}/plan">View plan</a></div>`;
+  else if (cur === "design") {
+    const rec = t.state.recommended_path;
+    next = `<div class="next"><div><h3>Decide the migration path</h3><p>The diagnostic recommends <b>${esc(rec)}</b>. Offline: stop writes, load, validate, switch. Online: load while live, replicate changes, then a short write freeze.</p></div>
+      <div style="display:flex;gap:8px"><button class="btn ${rec === "offline" ? "primary" : ""}" data-act="decide offline">Offline (full load)</button><button class="btn ${rec === "online" ? "primary" : ""}" data-act="decide online">Online (full load + CDC)</button></div></div>`;
+  } else {
+    const [h, p, b] = NEXT_TEXT[cur] || [t.next.label, "", "Run"];
+    const blocked = t.next.status === "blocked";
+    next = `<div class="next"><div><h3>${blocked ? "Blocked: " : "Next: "}${esc(h)}</h3><p>${esc(p)}${blocked ? `<br><b>Last result:</b> ${esc(t.next.evidence || "")}` : ""}
+      ${cur === "prepare" && t.files["schema/source-dba.sql"] ? `<br><a href="/api/tasks/${encodeURIComponent(name)}/file/schema/source-dba.sql" target="_blank" rel="noopener">Open the DBA script</a> and ask the customer's DBA to run it, then retry.${blocked ? ` In this lab you can play the DBA: <button class="btn" id="labDba" style="margin-top:6px">Run it as the lab DBA</button>` : ""}` : ""}</p></div>
+      <div style="display:flex;gap:8px;align-items:center">${t.action ? `<button class="btn primary big" data-act="${esc(t.action.join(" "))}" ${running ? "disabled" : ""}>${running ? "Running…" : blocked ? "Retry" : esc(b)}</button>` : ""}</div></div>`;
+  }
+  const tabs = [["overview","Overview"],["diagnostic","Diagnostic"],["sizing","Sizing"],["plan","Migration plan"],["replication","Replication"],["validation","Validation"],["application","Application"],
+    ...MMX.taskTabs.map(x => [x.key, x.label]),["logs","Logs"]];
+  const gate = cur === "cutover" || cur === "retire" || !t.next;
+  const auto = gate ? "" : `<button class="btn" id="autoBtn" ${running ? "disabled" : ""} title="Runs every remaining step, decides what the evidence supports and stops at steps that need a person">One click to cut-over</button>`;
+  $("#tk").innerHTML = `
+    <div class="head"><div><h1>${esc(name)}</h1><p>${esc(t.customer || "")} · schema <span class="mono">${esc(t.state.schema)}</span>${t.meta.source ? ` · ${esc(t.meta.source)} → ${esc(t.meta.target)}` : ""}</p>
+      ${t.connections && t.connections.source ? `<p class="hint mono" style="margin-top:2px">source ${esc(t.connections.source)}<br>target ${esc(t.connections.target || "")}</p>` : ""}</div>
+      <div>${running ? chip("running") : t.next ? chip(t.next.status) : chip("done")}</div></div>
+    <div class="panel"><div class="pb"><div class="steps">${steps}</div><div style="margin-top:14px">${next}</div>${auto ? `<div style="margin-top:10px;text-align:right">${auto}</div>` : ""}</div></div>
+    <div class="tabs">${tabs.map(([k, l]) => `<a class="${k === tab ? "on" : ""}" href="#/task/${encodeURIComponent(name)}/${k}">${l}</a>`).join("")}</div>
+    <div id="tabBody"></div>`;
+  $("#tk").querySelectorAll("[data-act]").forEach(b => b.onclick = () => runAction(name, b.dataset.act.split(" "), t));
+  if ($("#autoBtn")) $("#autoBtn").onclick = () => runAction(name, ["auto"], t);
+  if ($("#labDba")) $("#labDba").onclick = async () => {
+    try { const r = await api(`/api/tasks/${encodeURIComponent(name)}/lab-dba`, {method: "POST"}); toast("DBA script ran. Press Retry."); modal("Lab DBA output", `<pre class="console">${esc(r.text)}</pre>`, '<button class="btn primary" data-close>Close</button>'); }
+    catch (x) { toast(x.message); } };
+  if (t.next && ["load", "replicate", "finalize", "verify", "cutover"].includes(t.next.key) && t.state.path === "online") {
+    const lp = document.createElement("div"); $("#tk").insertBefore(lp, $("#tk .tabs")); labPanel(lp); }
+  ({overview: tabOverview, diagnostic: tabDiag, sizing: tabSizing, plan: tabPlan, replication: tabRepl, validation: tabVal, application: tabApp, logs: tabLogs,
+    ...Object.fromEntries(MMX.taskTabs.map(x => [x.key, x.render]))}[tab] || tabOverview)(name, t);
+  MMX.onTask.forEach(fn => { try { fn(name, t, tab); } catch (e) { console.error(e); } });
+  if (running) { if (tab !== "logs") watchJob(name, t.job.id, true); else watchJob(name, t.job.id); }
+}
+async function runAction(name, act, t) {
+  const cmd = act.join(" ");
+  let confirmed = false;
+  if (cmd === "cutover") {
+    const ok = await confirmModal("Start cut-over?", `<div class="callout warn"><b>Before you continue:</b> the application must have stopped writing to Oracle (write freeze).</div>
+      <ol><li>Replication drains and stops</li><li>Tables without a primary key and object-type tables are reloaded</li><li>Final validation: the switch is blocked unless every table matches</li><li>Foreign keys and sequences (from Oracle's live values)</li><li>You switch the application to CockroachDB</li></ol>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="frz" style="width:auto"> Writes to Oracle are frozen</label>`, "Start cut-over", () => $("#frz").checked);
+    if (!ok) return; confirmed = true;
+  } else if (cmd === "retire") {
+    if (!await confirmModal("Retire the source?", `<p>Checks that nothing is connected to the Oracle schema and marks the migration complete. Oracle itself isn't changed; you get a cleanup script for the DBA.</p>`, "Retire")) return; confirmed = true;
+  } else if (cmd === "load" && t.state.path === "offline") {
+    if (!await confirmModal("Start the full load?", `<div class="callout warn">Offline path: the application must stop writing to Oracle now. Writes made after the load starts are not copied.</div>`, "Writes are frozen, start")) return; confirmed = true;
+  } else if (cmd === "load" && t.state.load) {
+    if (!await confirmModal("Reload the data?", `<p>The target already has data from an earlier load. The task's tables will be truncated and reloaded.</p>`, "Truncate and reload")) return; confirmed = true;
+  } else if (cmd === "auto") {
+    let frozen = false;
+    const off = (t.state.path || t.state.recommended_path) === "offline";
+    const ok = await confirmModal("One click to cut-over", `<p>Runs every remaining step in order: diagnostic, path decision (from the diagnostic's recommendation), schema conversion, load, ${off ? "" : "replication, "}finalize, validation${t.app_source ? ", then the application: scan, AI conversion, proof on both databases, tuning" : ""}. Each automatic decision is recorded with its reason.</p>
+      <p>It stops at steps that need a person: a DBA script on Oracle, and the cut-over itself.</p>
+      ${off ? `<div class="callout warn">Offline path: the load copies a frozen source. Tick this only if the application has stopped writing to Oracle; otherwise the run stops before the load.</div>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="frz" style="width:auto"> Writes to Oracle are frozen</label>` : ""}`, "Run",
+      () => { frozen = !!($("#frz") && $("#frz").checked); return true; });
+    if (!ok) return; confirmed = frozen;
+  } else if (cmd === "prepare") confirmed = true;   // re-creating the target schema on a retry is part of Prepare
+  try { await api(`/api/tasks/${encodeURIComponent(name)}/run`, {method: "POST", body: {action: act, confirmed}}); location.hash = `#/task/${encodeURIComponent(name)}/logs`; route(); }
+  catch (x) { toast(x.message); }
+}
+function confirmModal(title, body, okLabel, guard) {
+  return new Promise(res => {
+    const m = modal(title, body, `<button class="btn" data-close>Cancel</button><button class="btn primary" id="cOk">${esc(okLabel)}</button>`);
+    m.querySelectorAll("[data-close]").forEach(b => b.onclick = () => { closeModal(); res(false); });
+    $("#cOk").onclick = () => { if (guard && !guard()) { toast("Confirm the write freeze first"); return; } closeModal(); res(true); };
+  });
+}
+function watchJob(name, jid, quiet) {
+  let off = 0; const out = $("#jobOut");
+  clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    let r; try { r = await api(`/api/jobs/${jid}?offset=${off}`); } catch { clearInterval(pollTimer); return; }
+    off = r.offset;
+    if (out && r.text) { out.textContent += r.text; out.scrollTop = out.scrollHeight; }
+    if (r.status !== "running") { clearInterval(pollTimer); toast(`${r.cmd}: ${r.status}`); setTimeout(() => task(name, (location.hash.split("/")[3] || "overview")), quiet ? 0 : 1200); }
+  }, 1500);
+}
+function kv(k, v) { return `<div class="kv"><div class="k">${esc(k)}</div><div class="v">${v}</div></div>`; }
+function tabOverview(name, t) {
+  const s = t.state, L = s.load, V = s.verify;
+  $("#tabBody").innerHTML = `
+    <div class="panel"><div class="ph"><h2>Summary</h2></div><div class="pb grid">
+      ${kv("Migration path", esc(s.path || (s.recommended_path ? s.recommended_path + " (recommended)" : "not decided")))}
+      ${kv("Allowed downtime", s.downtime_minutes ? esc(s.downtime_minutes) + " min" : "–")}
+      ${kv("Rows loaded", L ? Number(L.rows).toLocaleString() : "–")}
+      ${kv("Measured load rate", s.measured_rate_mbps ? esc(s.measured_rate_mbps) + " MB/s" : "–")}
+      ${kv("Starting SCN", esc(s.scn || "–") + (s.scn_choice && s.scn_choice.mode !== "automatic" ? ` <span class="hint">(${esc(s.scn_choice.mode === "time" ? "from " + (s.scn_choice.requested || "") : "chosen SCN")})</span>` : ""))}
+      ${kv("Replication", s.replicating ? '<span class="chip run">Running</span>' : '<span class="chip">Stopped</span>')}
+      ${kv("Validation", V ? (V.ok ? `<span class="chip ok">${esc(V.summary)}</span>` : `<span class="chip warn">${esc(V.summary)}</span>`) : "–")}
+      ${kv("Write freeze at cut-over", s.cutover ? esc(s.cutover.freeze_minutes) + " min" : "–")}
+    </div></div>
+    <div class="panel"><div class="ph"><h2>Steps</h2></div><div class="tw"><table><tr><th>#</th><th>Step</th><th>Status</th><th>Started</th><th>Finished</th><th>Result</th></tr>
+      ${t.phases.map((p, i) => `<tr><td>${i}</td><td>${esc(p.label)}</td><td>${chip(p.status)}</td><td class="hint">${esc(p.started || "")}</td><td class="hint">${esc(p.finished || "")}</td><td class="hint">${esc(p.evidence || "")}</td></tr>`).join("")}</table></div></div>`;
+}
+function tabDiag(name, t) {
+  const has = t.files["report.html"];
+  $("#tabBody").innerHTML = `
+    <div class="grid" style="margin-bottom:18px">
+      <div class="panel" style="margin:0"><div class="pb"><h3 style="margin-top:0">Run from here</h3><p class="hint">Uses the source endpoint. Read-only: data dictionary only.</p>
+        <button class="btn primary" id="runDiag" ${t.phases[1].status === "done" ? "disabled" : ""}>Run diagnostic</button></div></div>
+      <div class="panel" style="margin:0"><div class="pb"><h3 style="margin-top:0">Customer runs it</h3><p class="hint">Send the kit; the customer returns <span class="mono">collector-output.json</span>.</p>
+        <a class="btn" href="/api/diagnostic-kit">Download kit</a> <label class="btn" style="margin:0">Upload result<input type="file" id="upl" accept=".json" class="hidden"></label></div></div>
+    </div>
+    ${has ? `<div class="panel"><div class="ph"><h2>Readiness report</h2><a class="btn link" href="/api/tasks/${encodeURIComponent(name)}/file/report.html" target="_blank" rel="noopener">Open in new tab</a></div><div class="pb"><iframe class="report" sandbox src="/api/tasks/${encodeURIComponent(name)}/file/report.html"></iframe></div></div>`
+          : `<div class="panel"><div class="empty">No diagnostic yet.</div></div>`}`;
+  $("#runDiag").onclick = () => runAction(name, ["diagnose"], t);
+  $("#upl").onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try { await api(`/api/tasks/${encodeURIComponent(name)}/diagnostic-upload`, {method: "POST", body: {content: await f.text()}}); location.hash = `#/task/${encodeURIComponent(name)}/logs`; route(); }
+    catch (x) { toast(x.message); }
+  };
+}
+// Sizing: collector output -> CockroachDB cluster (mm size), with the math, confidence and the hand-off files
+async function tabSizing(name, t) {
+  $("#tabBody").innerHTML = `<div id="sz"><div class="panel"><div class="empty">${t.files["sizing/sizing.json"] ? "Loading…" : "Sizing reads the diagnostic results: run the diagnostic (or upload the kit's result) in the Diagnostic tab."}</div></div></div>`;
+  if (!t.files["sizing/sizing.json"]) {
+    if (t.files["assessment/assessment.json"]) { $("#sz .empty").insertAdjacentHTML("beforeend", ` <button class="btn" id="szFirst">Calculate now</button>`); $("#szFirst").onclick = () => sizingRun(name, {}); }
+    return;
+  }
+  try { sizingRender(name, await api(`/api/tasks/${encodeURIComponent(name)}/file/sizing/sizing.json`)); } catch (x) { $("#sz").innerHTML = `<div class="err">${esc(x.message)}</div>`; }
+}
+async function sizingRun(name, body) {
+  const b = $("#szGo") || $("#szFirst"); if (b) { b.disabled = true; b.textContent = "Calculating…"; }
+  try { sizingRender(name, await api(`/api/tasks/${encodeURIComponent(name)}/sizing`, {method: "POST", body})); toast("Recalculated: sizing.json, create-cluster.md and the Blueprint are updated"); }
+  catch (x) { toast(x.message); if (b) { b.disabled = false; b.textContent = "Recalculate"; } }
+}
+function sizingRender(name, r) {
+  const c = r.recommendation, p = r.params, cf = r.confidence, e = encodeURIComponent(name), n = x => Number(x).toLocaleString();
+  const field = (id, label, v, step, min, max) => `<div><label for="${id}">${label}</label><input id="${id}" type="number" step="${step}" min="${min}" max="${max}" value="${esc(v)}"></div>`;
+  const vc = [2, 4, 8, 16, 32, 48, 64].map(v => `<option value="${v}" ${p.vcpu_per_node === v ? "selected" : ""}>${v}</option>`).join("");
+  $("#sz").innerHTML = `
+    <div class="panel"><div class="ph"><h2>Recommendation</h2><span class="chip ${{High: "ok", Medium: "warn"}[cf.level] || "bad"}">Confidence: ${esc(cf.level)}</span></div><div class="pb">
+      <div class="grid">
+        ${kv("Nodes", `${c.nodes}${c.regions > 1 ? ` <span class="hint">(${c.nodes_per_region} in each of ${c.regions} regions)</span>` : ""}`)}
+        ${kv("Each node", `${c.vcpu_per_node} vCPU · ${c.ram_gib_per_node} GiB RAM · ${n(c.disk_gib_per_node)} GiB disk`)}
+        ${kv("IOPS per node", n(c.iops_per_node))}
+        ${kv("Total storage (replicated)", `${n(c.storage_gb_total)} GB`)}
+        ${kv("CockroachDB Cloud", c.cloud_tier === "Standard" ? `Standard, ${c.cloud_standard_vcpus} provisioned vCPUs` : `Advanced, ${c.nodes} × ${c.vcpu_per_node} vCPU`)}
+        ${kv("Connection pooler", c.pooler ? '<span class="chip warn">Recommended</span>' : "Not needed")}
+        ${kv("Bulk load", `about ${n(c.est_load_minutes)} min <span class="hint">(${c.load_rate_mbps} MB/s${c.load_rate_measured ? ", measured" : ", assumed"})</span>`)}
+      </div>
+      <p class="hint" style="margin-top:12px">${esc(cf.reason)}</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" href="/api/tasks/${e}/file/sizing/sizing.json" download="sizing.json">Download sizing.json</a>
+        <a class="btn" href="/api/tasks/${e}/file/sizing/create-cluster.md" download="create-cluster.md">Download create-cluster.md</a>
+        <a class="btn link" href="/api/tasks/${e}/file/sizing/create-cluster.md" target="_blank" rel="noopener">Open create command</a></div></div></div>
+    <div class="panel"><div class="ph"><h2>What if</h2><span class="hint">change the assumptions, then recalculate</span></div><div class="pb">
+      <div class="grid">${field("szGrowth", "Data growth (×)", p.growth, 0.1, 1, 10)}${field("szPeak", "Peak factor (× average)", p.peak_factor, 0.5, 1, 20)}
+        ${field("szRegions", "Regions", p.regions, 1, 1, 9)}<div><label for="szRf">Replication factor</label><select id="szRf"><option ${p.rf == 3 ? "selected" : ""}>3</option><option ${p.rf == 5 ? "selected" : ""}>5</option></select></div>
+        <div><label for="szVcpu">vCPU per node</label><select id="szVcpu"><option value="">automatic</option>${vc}</select></div></div>
+      <button class="btn primary" id="szGo" style="margin-top:14px">Recalculate</button></div></div>
+    <div class="panel"><div class="ph"><h2>Inputs from the diagnostic</h2><span class="hint">${esc(r.database || "")}${r.scoped_to_schema ? " · schema " + esc(r.scoped_to_schema) : ""}${r.collected_at ? " · collected " + esc(r.collected_at) : ""}</span></div>
+      <div class="tw"><table><tr><th>Input</th><th>Value</th><th>Where it comes from</th></tr>${r.inputs.map(x => `<tr><td>${esc(x.name)}</td><td class="mono">${esc(x.value)}</td><td class="hint">${esc(x.source)}</td></tr>`).join("")}</table></div></div>
+    <div class="panel"><div class="ph"><h2>Calculation</h2></div>
+      <div class="tw"><table><tr><th>Step</th><th>Result</th><th>How</th></tr>${r.steps.map(s => `<tr><td>${esc(s.step)}</td><td class="mono" style="white-space:nowrap"><b>${esc(s.value)}</b></td><td class="hint">${esc(s.formula)}</td></tr>`).join("")}</table></div></div>
+    <div class="panel"><div class="ph"><h2>Assumptions</h2></div><div class="pb"><ul style="margin:0;padding-left:18px">${r.assumptions.map(a => `<li>${esc(a)}</li>`).join("")}</ul></div></div>`;
+  $("#szGo").onclick = () => sizingRun(name, {growth: $("#szGrowth").value, peak_factor: $("#szPeak").value, regions: $("#szRegions").value,
+                                               rf: $("#szRf").value, vcpu_per_node: $("#szVcpu").value});
+}
+function mdTable(md) {
+  const rows = md.split("\n").filter(l => l.startsWith("|") && !/^\|[-| ]+\|$/.test(l));
+  if (!rows.length) return `<pre class="console">${esc(md)}</pre>`;
+  const cells = l => l.slice(1, -1).split("|").map(c => c.trim());
+  const [h, ...b] = rows;
+  return `<div class="tw"><table><tr>${cells(h).map(c => `<th>${esc(c)}</th>`).join("")}</tr>${b.map(r => `<tr>${cells(r).map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</table></div>`;
+}
+async function tabPlan(name, t) {
+  const f = p => `/api/tasks/${encodeURIComponent(name)}/file/${p}`;
+  $("#tabBody").innerHTML = `<div id="plan">Loading…</div>`;
+  let lo = null, edit = null;
+  try {
+    if (t.files["leftovers/leftovers.json"]) lo = await api(f("leftovers/leftovers.json"));
+    if (t.files["schema/edit-log.md"]) edit = await api(f("schema/edit-log.md"));
+  } catch (x) { $("#plan").innerHTML = `<div class="err">${esc(x.message)}</div>`; return; }
+  const p = lo && lo.path, e = p && p.estimate_minutes;
+  const files = [["schema/target.sql","Target schema (before load)"],["schema/finalize.sql","Finalize (indexes, FKs, sequences)"],["schema/source-dba.sql","DBA script for Oracle"],["schema/retire-dba.sql","Cleanup script"],["BLUEPRINT.md","Migration Blueprint"],["collector/collector-report.md","Diagnostic summary"]]
+    .filter(([k]) => t.files[k]);
+  $("#plan").innerHTML = !lo ? `<div class="panel"><div class="empty">Run the diagnostic first; the plan is built from it.</div></div>` : `
+    <div class="panel"><div class="ph"><h2>Path</h2>${chip(t.phases[3].status)}</div><div class="pb grid">
+      ${kv("Recommended", esc(p.recommendation))}${kv("Chosen", esc(t.state.path || "not decided"))}
+      ${kv("Estimated cut-over work", e.total + " min")}${kv("Breakdown", `<span style="font-weight:400">load ${e.load} · finalize ${e.finalize} · verify ${e.verify} · switch ${e.switch} min</span>`)}
+      ${kv("Load rate", p.rate_mbps + " MB/s " + (p.rate_measured ? "(measured)" : "(default)"))}
+      ${kv("Online prerequisites missing", esc((p.online_blockers || []).join(", ") || "none"))}
+    </div><div class="pb" style="padding-top:0"><div class="callout">${esc(p.reason)}.</div></div></div>
+    <div class="panel"><div class="ph"><h2>Leftover list: what MOLT does not move</h2><span class="hint">${lo.leftovers.length} items</span></div><div class="tw"><table><tr><th>Kind</th><th>Object</th><th>Detail</th><th>Handling on CockroachDB</th><th>Owner</th></tr>
+      ${lo.leftovers.map(r => `<tr><td><span class="chip ${r.mode === "manual" ? "warn" : r.mode === "auto" ? "ok" : ""}">${esc(r.kind)}</span></td><td class="mono">${esc(r.object)}</td><td class="hint">${esc(r.detail)}</td><td>${esc(r.handling)}</td><td>${esc(r.owner)}</td></tr>`).join("")}</table></div></div>
+    ${edit ? `<div class="panel"><div class="ph"><h2>Schema conversion edits</h2></div>${mdTable(edit)}</div>` : ""}
+    ${files.length ? `<div class="panel"><div class="ph"><h2>Plan files</h2></div><div class="pb">${files.map(([k, l]) => `<a class="btn" style="margin:0 6px 6px 0" href="${f(k)}" target="_blank" rel="noopener">${esc(l)}</a>`).join("")}</div></div>` : ""}`;
+}
+async function tabRepl(name, t) {
+  const online = t.state.path === "online";
+  $("#tabBody").innerHTML = `<div class="panel"><div class="ph"><h2>Replication (CDC)</h2><div>${t.state.replicating ? `<button class="btn" id="rStop">Stop</button> ` : ""}<button class="btn" id="rRef">Refresh</button></div></div>
+    <div class="pb">${online ? `<p class="hint">MOLT Replicator reads Oracle LogMiner from SCN <span class="mono">${esc(t.state.scn || "–")}</span>. Don't add foreign keys or other constraints on the target while it runs.</p><div class="console" id="rOut">${t.state.replicating ? "loading…" : "Replication isn't running."}</div>`
+      : `<div class="empty">The offline path doesn't use replication.</div>`}</div></div>`;
+  if (online && !t.state.replicating) $("#tabBody").insertAdjacentHTML("beforeend", scnPanel(t));
+  if ($("#scnPanel")) scnWire(name, t);
+  const load = async () => { if (!t.state.replicating) return; const r = await api(`/api/tasks/${encodeURIComponent(name)}/status`); $("#rOut").textContent = r.text; };
+  if ($("#rRef")) $("#rRef").onclick = load;
+  if ($("#rStop")) $("#rStop").onclick = async () => { if (await confirmModal("Stop replication?", "<p>Changes on Oracle stop flowing to CockroachDB until you start it again (it resumes from its checkpoint). Cut-over stops it for you.</p>", "Stop")) runAction(name, ["replicate", "stop"], t); };
+  if (online && t.state.replicating) { load(); pollTimer = setInterval(load, 10000); }
+}
+// CDC starting point (online path only): the load's snapshot SCN, or an SCN / time the user chooses
+function scnPanel(t) {
+  const sc = t.state.scn_choice || {};
+  return `<div class="panel" id="scnPanel"><div class="ph"><h2>Starting point for CDC</h2><span class="hint">Replication + CDC only</span></div><div class="pb">
+    <label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin-bottom:8px"><input type="radio" name="scnMode" value="auto" style="width:auto" checked>
+      <span><b>Automatic</b> (recommended): continue from the full load's snapshot SCN <span class="mono">${esc(t.state.scn || "(after Full load)")}</span>, so nothing is missed or applied twice.</span></label>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin-bottom:8px"><input type="radio" name="scnMode" value="scn" style="width:auto">
+      <span><b>From an SCN</b>: the data is already on CockroachDB as of this SCN (for example an export taken AS OF SCN / FLASHBACK_SCN), or you are restarting CDC from a known point.</span></label>
+    <label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin-bottom:8px"><input type="radio" name="scnMode" value="time" style="width:auto">
+      <span><b>From a date and time</b>: same, given as a time on the Oracle server; converted to an SCN.</span></label>
+    <div id="scnIn" style="display:none;margin:6px 0 10px 26px"><input id="scnVal" class="mono" style="max-width:260px" placeholder="">
+      <button class="btn" id="scnChk">Check</button><ul id="scnRes" style="margin:10px 0 0;padding-left:18px"></ul>
+      <label id="scnResetL" style="display:none;gap:8px;align-items:center;font-weight:400;margin-top:6px"><input type="checkbox" id="scnReset" style="width:auto"> Reset replication (drop the previous checkpoint)</label></div>
+    ${sc.mode && sc.mode !== "automatic" ? `<p class="hint">Last chosen: ${esc(sc.mode)} ${esc(sc.requested || "")} → SCN <span class="mono">${esc(sc.scn || "")}</span>${sc.by ? ` by ${esc(sc.by)}` : ""}</p>` : ""}
+    <button class="btn primary" id="scnGo">Start replication</button></div></div>`;
+}
+function scnWire(name, t) {
+  let checked = null;
+  const mode = () => document.querySelector('input[name="scnMode"]:checked').value;
+  document.querySelectorAll('input[name="scnMode"]').forEach(r => r.onchange = () => {
+    const m = mode(); checked = null; $("#scnRes").innerHTML = ""; $("#scnResetL").style.display = "none";
+    $("#scnIn").style.display = m === "auto" ? "none" : "block";
+    $("#scnVal").value = ""; $("#scnVal").placeholder = m === "scn" ? "e.g. 806884" : "2026-11-03 14:00:00";
+  });
+  const body = () => mode() === "scn" ? {scn: $("#scnVal").value.trim()} : mode() === "time" ? {scn_time: $("#scnVal").value.trim()} : {};
+  $("#scnChk").onclick = async () => {
+    $("#scnRes").innerHTML = "<li class='hint'>checking Oracle…</li>";
+    try {
+      const r = await api(`/api/tasks/${encodeURIComponent(name)}/scn-check`, {method: "POST", body: body()});
+      $("#scnRes").innerHTML = r.checks.map(([l, m]) => `<li><span class="chip ${l === "ok" ? "ok" : "warn"}">${l === "ok" ? "ok" : l === "warn" ? "check" : "blocked"}</span> ${esc(m)}</li>`).join("");
+      $("#scnResetL").style.display = r.checkpoint ? "flex" : "none";
+      checked = r.ok ? r : null;
+    } catch (x) { $("#scnRes").innerHTML = `<li><span class="chip warn">blocked</span> ${esc(x.message)}</li>`; checked = null; }
+  };
+  $("#scnGo").onclick = async () => {
+    if (mode() === "auto") return runAction(name, ["replicate", "start"], t);
+    if (!checked) return toast("Press Check first: every line must be ok before CDC can start there");
+    if (checked.checkpoint && !$("#scnReset").checked) return toast("Replication ran before: tick Reset replication to start at this SCN");
+    const fresh = !t.state.load;
+    if (!await confirmModal("Start CDC at SCN " + checked.scn + "?", `<p>MOLT Replicator copies every change on Oracle after SCN <span class="mono">${esc(checked.scn)}</span>${checked.time ? ` (${esc(checked.time)})` : ""}. Changes before it are not copied.</p>
+      ${fresh ? `<div class="callout warn">No Full load was run for this task: the data on CockroachDB must be consistent as of this SCN.</div>` : ""}`, "Start replication")) return;
+    try { await api(`/api/tasks/${encodeURIComponent(name)}/run`, {method: "POST", body: {action: ["replicate", "start"], confirmed: true, ...body(), reset: $("#scnReset").checked}});
+          location.hash = `#/task/${encodeURIComponent(name)}/logs`; route(); }
+    catch (x) { toast(x.message); }
+  };
+}
+const CHAT = {};   // task -> [{role, text}] for this browser session only
+/* the Oracle login proofs run as (PL/SQL and application statements): needed for the user's own Oracle, automatic for lab/shared sources */
+function appLoginCallout(name, t, tab) {
+  if (t.app_login_auto) return "";
+  if (t.app_login) return `<p class="hint" style="margin:6px 0">Proofs run on Oracle as <b class="mono">${esc(t.app_login_user)}</b>. <a href="#" data-applogin-rm>Remove</a></p>`;
+  const sch = esc(t.state.schema || "the schema");
+  return `<div class="callout warn" id="appLogin"><b>Proofs need an Oracle login that can run ${sch}'s code (usually the schema owner).</b> Units will compile but can't be proven until you add one.
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:8px">
+      <div><label>User</label><input id="al_u" placeholder="${sch}" autocomplete="off" style="width:180px"></div>
+      <div><label>Password</label><input id="al_p" type="password" autocomplete="new-password" style="width:180px"></div>
+      <button class="btn primary" data-applogin>Test and save</button></div><div class="hint" id="al_msg" style="margin-top:6px"></div></div>`;
+}
+function bindAppLogin(name, tab) {
+  const b = document.querySelector("[data-applogin]"), rm = document.querySelector("[data-applogin-rm]");
+  if (b) b.onclick = async () => {
+    b.disabled = true; $("#al_msg").textContent = "Testing the login on Oracle…";
+    try { const r = await api(`/api/tasks/${encodeURIComponent(name)}/app-login`, {method: "POST", body: {app_username: $("#al_u").value.trim(), app_password: $("#al_p").value}});
+      toast(r.message); task(name, tab); }
+    catch (x) { $("#al_msg").textContent = x.message; b.disabled = false; }
+  };
+  if (rm) rm.onclick = async e => {
+    e.preventDefault();
+    try { const r = await api(`/api/tasks/${encodeURIComponent(name)}/app-login`, {method: "DELETE"}); toast(r.message); task(name, tab); } catch (x) { toast(x.message); }
+  };
+}
+async function tabApp(name, t) {
+  const f = p => `/api/tasks/${encodeURIComponent(name)}/file/${p}`;
+  const A = t.state.app || {}, src = t.app_source, P = A.proof || {}, S = A.scan || {};
+  const migrated = t.phases.find(p => p.key === "verify").status === "done";
+  let ai = {enabled: false, label: "off"};
+  try { ai = await api("/api/ai"); } catch {}
+  const aiLine = ai.enabled
+    ? `<span class="chip ok">AI assistant: on</span> <span class="hint">${esc(ai.label)}. Optional: it suggests conversions, and each one counts only after the proof below. SQL text is sent with values that look like data masked.</span>`
+    : `<span class="chip">AI assistant: off</span> <span class="hint">Optional. Scan, rule rewrites, the proof on both databases and tuning all run without it; Medium/Hard statements stay listed for conversion.${me.admin ? ' Turn it on in <a href="#/settings">Settings</a>.' : ""}</span>`;
+  $("#tabBody").innerHTML = `
+    <div class="panel"><div class="ph"><h2>Application compatibility and tuning</h2>
+      <div><a class="btn link" href="/api/code-kit">Code diagnostic kit</a>
+      <label class="btn" style="margin:0" title="app-inventory.json from the code diagnostic kit, run at the customer">Upload code report<input type="file" id="appRep" accept=".json" class="hidden"></label>
+      <label class="btn" style="margin:0">Upload code (.zip)<input type="file" id="appUp" accept=".zip" class="hidden"></label>
+      <button class="btn primary" id="appRun" ${!src || !migrated ? "disabled" : ""}>Check application</button></div></div>
+      <div class="pb"><p class="hint">Finds every SQL statement in the code (Java, C#, Go, JS, Python, MyBatis/Hibernate XML, .sql), classifies it Easy / Medium / Hard, rewrites Easy ones by rule (and Medium/Hard ones with AI when it's on), then <b>proves</b> each conversion: the original runs on Oracle, the conversion on CockroachDB, against the same migrated data, and the results must be identical. Indexes and settings are then tuned from those statements.</p>
+      <p style="margin:6px 0">${aiLine}</p>
+      ${appLoginCallout(name, t, "application")}
+      <p class="hint">Code: <b>${src ? esc(src.label) : "none yet"}</b>${src && src.kind === "upload" ? " (stored with this task on the console server)" : ""}. ${migrated ? "" : "Runs after Validate, on the migrated data."}</p>
+      ${S.distinct_statements ? `<div class="grid">${kv("Statements", S.distinct_statements)}${kv("Proven identical", (P.match || 0) + " / " + (P.statements || "–"))}${kv("Application changes", P.manual || 0)}${kv("Not converted yet", P.unconverted || 0)}</div>` : ""}</div></div>
+    <div id="appBody"></div>
+    <div id="chatBox"></div>`;
+  $("#appRun").onclick = () => runAction(name, ["app"], t);
+  bindAppLogin(name, "application");
+  $("#appUp").onchange = async e => {
+    const fl = e.target.files[0]; if (!fl) return;
+    if (fl.size > 20 * 1024 * 1024) return toast("Upload up to 20 MB: the modules that use the database");
+    const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(",")[1]); fr.readAsDataURL(fl); });
+    try { const r = await api(`/api/tasks/${encodeURIComponent(name)}/app-upload`, {method: "POST", body: {content: b64, filename: fl.name}}); toast(`${r.files} files uploaded`); task(name, "application"); }
+    catch (x) { toast(x.message); }
+  };
+  $("#appRep").onchange = async e => {
+    const fl = e.target.files[0]; if (!fl) return;
+    const all = await confirmModal("Upload code report", `<p>${esc(fl.name)}: the inventory the code diagnostic kit produced.</p>
+      <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="repAll" style="width:auto" checked> Apply to all my tasks (each gets the statements in the folder named after its schema)</label>`, "Upload",
+      () => { window.__repAll = $("#repAll").checked; return true; });
+    if (!all) return;
+    try { const r = await api(`/api/tasks/${encodeURIComponent(name)}/app-report-upload`, {method: "POST", body: {content: await fl.text(), filename: fl.name, apply_all: window.__repAll}});
+      toast(Object.entries(r.tasks).map(([n, x]) => `${n}: ${x.statements}`).join(" · ")); task(name, "application"); }
+    catch (x) { toast(x.message); }
+  };
+  renderChat(name, ai, null);
+  if (!t.files["app/app-inventory.json"]) { $("#appBody").innerHTML = `<div class="panel"><div class="empty">No application check yet.</div></div>`; return; }
+  let inv, tune = "", dec = "";
+  try { inv = await api(f("app/app-inventory.json")); if (t.files["app/tune-report.md"]) tune = await (await fetch(f("app/tune-report.md"))).text(); if (t.files["DECISIONS.md"]) dec = await (await fetch(f("DECISIONS.md"))).text(); }
+  catch (x) { $("#appBody").innerHTML = `<div class="err">${esc(x.message)}</div>`; return; }
+  const seen = new Set(), rows = inv.items.filter(i => i.proof && !seen.has(i.source + i.fingerprint) && seen.add(i.source + i.fingerprint));
+  const st = s => ({match: '<span class="chip ok">identical</span>', manual: '<span class="chip warn">app change</span>', skipped: '<span class="chip">not proven</span>', unconverted: '<span class="chip">not converted yet</span>'}[s] || `<span class="chip bad">${esc(s)}</span>`);
+  const conv = i => i.proof.converted === "original" ? "runs as is" : (i.proof.converted || "–");
+  const running = t.job && t.job.status === "running";
+  const acts = i => {
+    const b = [];
+    if (ai.enabled && migrated && i.proof.status !== "match") b.push(`<button class="btn" data-aiconv="${esc(i.id)}" ${running ? "disabled" : ""} title="Convert this statement with AI, then compile and prove it on both databases">Ask AI to convert</button>`);
+    if (ai.enabled) b.push(`<button class="btn link" data-ask="${esc(i.id)}">Discuss</button>`);
+    return b.join(" ");
+  };
+  $("#appBody").innerHTML = `
+    <div class="panel"><div class="ph"><h2>Statements</h2><span class="hint">${rows.length} distinct</span></div><div class="tw"><table>
+      <tr><th>Where</th><th>Class</th><th>Converted by</th><th>Result on both databases</th><th>Detail</th>${ai.enabled ? "<th></th>" : ""}</tr>
+      ${rows.map(i => `<tr><td class="mono">${esc(i.kind === "view" ? "view " + i.object : i.file.split("/").pop() + ":" + i.line)}</td><td>${esc(i.cls)}</td><td>${esc(conv(i))}</td><td>${st(i.proof.status)}</td>
+        <td class="hint" title="${esc(i.sql)}">${esc(i.proof.detail || "")}</td>${ai.enabled ? `<td style="white-space:nowrap">${acts(i)}</td>` : ""}</tr>`).join("")}</table></div></div>
+    ${tune ? `<div class="panel"><div class="ph"><h2>Tuning from the application</h2><a class="btn link" href="${f("app/tune.sql")}" target="_blank" rel="noopener">tune.sql</a></div><div class="pb"><pre class="console" style="max-height:520px">${esc(tune)}</pre></div></div>` : ""}
+    ${dec ? `<div class="panel"><div class="ph"><h2>Automatic decisions</h2></div><div class="pb"><pre class="console">${esc(dec)}</pre></div></div>` : ""}
+    <div class="panel"><div class="ph"><h2>Files</h2></div><div class="pb"><a class="btn" href="${f("app/app-report.md")}" target="_blank" rel="noopener">Compatibility report</a></div></div>`;
+  $("#appBody").querySelectorAll("[data-aiconv]").forEach(b => b.onclick = () => runAction(name, ["appconvert-item", b.dataset.aiconv], t));
+  MMX.onAppTab.forEach(fn => { try { fn(name, t, inv, rows); } catch (e) { console.error(e); } });
+  $("#appBody").querySelectorAll("[data-ask]").forEach(b => b.onclick = () => {
+    const it = rows.find(r => r.id === b.dataset.ask);
+    renderChat(name, ai, it); $("#chatIn").focus(); $("#chatBox").scrollIntoView({behavior: "smooth"});
+  });
+}
+function renderChat(name, ai, item) {
+  const box = $("#chatBox"); if (!box) return;
+  if (!ai.enabled) { box.innerHTML = ""; return; }
+  const h = CHAT[name] = CHAT[name] || [];
+  box.innerHTML = `<div class="panel"><div class="ph"><h2>Assistant</h2><span class="hint">${esc(ai.label)} · answers are suggestions; conversions count only once proven</span></div><div class="pb">
+    ${item ? `<div class="callout" style="margin-bottom:8px">About <span class="mono">${esc(item.kind === "view" ? "view " + item.object : item.file + ":" + item.line)}</span> (${esc(item.cls)}, ${esc(item.proof.status)}) <button class="btn link" id="chatClear">clear</button></div>` : `<p class="hint" style="margin-top:0">Ask about this migration: a statement (use Discuss on a row), a leftover object, a validation result, or what to change in the application.</p>`}
+    <div class="console" id="chatLog" style="max-height:360px;white-space:pre-wrap">${h.map(m => `<b>${m.role === "user" ? "You" : "Assistant"}:</b> ${esc(m.text)}`).join("\n\n") || "No questions yet."}</div>
+    <div style="display:flex;gap:8px;margin-top:8px"><input id="chatIn" placeholder="${item ? "e.g. why doesn't this match? how should the application change?" : "e.g. how do I handle the CONNECT BY in order_pkg?"}" style="flex:1"><button class="btn primary" id="chatSend">Ask</button></div>
+  </div></div>`;
+  if ($("#chatClear")) $("#chatClear").onclick = () => renderChat(name, ai, null);
+  const send = async () => {
+    const msg = $("#chatIn").value.trim(); if (!msg) return;
+    $("#chatSend").disabled = true; $("#chatSend").textContent = "Thinking…";
+    h.push({role: "user", text: msg});
+    $("#chatLog").textContent += (h.length > 1 ? "\n\n" : "") + "You: " + msg;
+    try {
+      const r = await api(`/api/tasks/${encodeURIComponent(name)}/assistant`, {method: "POST", body: {message: msg, item: item && item.id, history: h.slice(0, -1)}});
+      h.push({role: "assistant", text: r.answer});
+    } catch (x) { h.push({role: "assistant", text: "(error) " + x.message}); }
+    renderChat(name, ai, item);
+  };
+  $("#chatSend").onclick = send;
+  $("#chatIn").onkeydown = e => { if (e.key === "Enter") send(); };
+}
+async function settings() {
+  if (!me.admin && me.mode === "sandbox") { view.innerHTML = `<div class="panel"><div class="empty">Settings are for the console admin.</div></div>`; return; }
+  view.innerHTML = `<div class="head"><div><h1>Settings</h1><p>Console-wide options.</p></div></div><div id="st">Loading…</div>`;
+  let a;
+  try { a = await api("/api/settings/ai"); } catch (x) { $("#st").innerHTML = `<div class="err">${esc(x.message)}</div>`; return; }
+  $("#st").innerHTML = `<div class="panel"><div class="ph"><h2>Your account</h2><span class="hint">${esc(me.user)}</span></div><div class="pb">
+    <div class="row3"><div><label>Current password</label><input id="pwCur" type="password" autocomplete="current-password"></div>
+      <div><label>New password <small>(10+ characters)</small></label><input id="pwNew" type="password" autocomplete="new-password"></div>
+      <div><label>New password again</label><input id="pwNew2" type="password" autocomplete="new-password"></div></div>
+    <button class="btn primary" id="pwSave" style="margin-top:8px">Change password</button></div></div>
+    ${me.mode === "sandbox" && me.admin ? `<div class="panel"><div class="ph"><h2>Team access</h2></div><div class="pb">
+    <p class="hint" style="margin-top:0">Anyone with an @cockroachlabs.com email can create an account with this invite code. Send it directly (chat or email), not in shared documents. A new code stops new sign-ups with the old one; existing accounts keep working.</p>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="mono" id="invCode" style="font-size:18px;padding:6px 12px;background:var(--soft);border-radius:6px">••••-••••-••••</span>
+      <button class="btn" id="invShow">Show</button><button class="btn" id="invCopy">Copy invite message</button><button class="btn link" id="invNew" style="color:var(--bad)">New code</button></div></div></div>` : ""}
+    <div class="panel"><div class="ph"><h2>AI assistant (optional)</h2></div><div class="pb">
+    <p class="hint">Off by default. Diagnostics, schema conversion, MOLT load and replication, validation, the application scan and proof, and tuning never need it. When on, it suggests conversions for Medium/Hard SQL (each one must still pass the proof on both databases) and answers questions in the Application tab.</p>
+    <div class="callout">What is sent to the model: the SQL statements in question (string values that look like data, such as emails, long numbers and long text, replaced by placeholders first), the converted target DDL, and the question. No table data and no source files. Each question and answer is logged in the task (logs/assistant.jsonl).</div>
+    <label>Provider<select id="aiP">
+      <option value="off">Off</option>
+      <option value="cli">Claude Code on this server${a.cli_found ? "" : " (not found here)"}</option>
+      <option value="anthropic">Anthropic API key</option>
+      <option value="command">Custom command (e.g. a Bedrock or Vertex wrapper)</option></select></label>
+    <div id="aiKey" class="hidden"><label>API key<input id="aiK" type="password" placeholder="${a.has_key ? "saved (leave empty to keep)" : "sk-ant-..."}" autocomplete="off"></label>
+      <label>Model<input id="aiM" placeholder="claude-opus-5-5" value="${esc(a.model)}"></label>${a.has_key ? '<label style="font-weight:400"><input type="checkbox" id="aiClear" style="width:auto"> remove the saved key</label>' : ""}</div>
+    <div id="aiCmd" class="hidden"><label>Command (receives the prompt as its last argument, prints the answer)<input id="aiC" value="${esc(a.command)}" placeholder="my-bedrock-claude --print"></label></div>
+    <div style="display:flex;gap:8px;margin-top:10px"><button class="btn primary" id="aiSave">Save</button><button class="btn" id="aiTest">Test</button><span id="aiRes" class="hint" style="align-self:center"></span></div>
+  </div></div>`;
+  $("#pwSave").onclick = async () => {
+    if ($("#pwNew").value !== $("#pwNew2").value) return toast("The new passwords don't match");
+    try { await api("/api/account/password", {method: "POST", body: {current: $("#pwCur").value, new: $("#pwNew").value}}); toast("Password changed");
+      ["#pwCur", "#pwNew", "#pwNew2"].forEach(x => $(x).value = ""); }
+    catch (x) { toast(x.message); }
+  };
+  if ($("#invShow")) {
+    let inv = null;
+    const get = async (post) => (inv = await api("/api/settings/invite", post ? {method: "POST"} : undefined));
+    $("#invShow").onclick = async () => { await get(); $("#invCode").textContent = inv.invite; };
+    $("#invCopy").onclick = async () => {
+      await get();
+      const url = inv.url ? `https://${inv.url}` : location.origin;
+      const msg = `Migration Console (Oracle to CockroachDB): ${url}\nCreate an account with your @cockroachlabs.com email and the invite code ${inv.invite}`;
+      try { await navigator.clipboard.writeText(msg); toast("Invite message copied"); } catch { $("#invCode").textContent = inv.invite; toast("Copy blocked by the browser: the code is shown"); }
+    };
+    $("#invNew").onclick = async () => { if (await confirmModal("New invite code?", "<p>New sign-ups need the new code. Existing accounts keep working.</p>", "Create new code")) { await get(true); $("#invCode").textContent = inv.invite; } };
+  }
+  const sel = $("#aiP"); sel.value = a.provider;
+  const show = () => { $("#aiKey").classList.toggle("hidden", sel.value !== "anthropic"); $("#aiCmd").classList.toggle("hidden", sel.value !== "command"); };
+  sel.onchange = show; show();
+  $("#aiSave").onclick = async () => {
+    try { const r = await api("/api/settings/ai", {method: "POST", body: {provider: sel.value, api_key: $("#aiK") ? $("#aiK").value : "", model: $("#aiM").value, command: $("#aiC").value, clear_key: $("#aiClear") && $("#aiClear").checked}});
+      $("#aiRes").textContent = r.enabled ? `On: ${r.label}` : `Off${r.why ? " (" + r.why + ")" : ""}`; toast("Saved"); }
+    catch (x) { toast(x.message); }
+  };
+  $("#aiTest").onclick = async () => {
+    $("#aiRes").textContent = "Testing…";
+    try { const r = await api("/api/settings/ai/test", {method: "POST"}); $("#aiRes").textContent = r.ok ? `Works (${r.seconds}s)` : `Not working: ${r.detail}`; }
+    catch (x) { $("#aiRes").textContent = x.message; }
+  };
+}
+function tabVal(name, t) {
+  const V = t.state.verify;
+  $("#tabBody").innerHTML = !V ? `<div class="panel"><div class="empty">No validation run yet.</div></div>` : `
+    <div class="panel"><div class="ph"><h2>Validation</h2>${V.ok ? `<span class="chip ok">${esc(V.summary)}</span>` : `<span class="chip warn">${esc(V.summary)}</span>`}</div>
+    ${V.during_replication ? `<div class="pb" style="padding-bottom:0"><div class="callout warn">Run while replication was applying changes: recent rows can show as missing. The final validation runs inside cut-over.</div></div>` : ""}
+    <div class="tw"><table><tr><th>Table</th><th>Source rows</th><th>Matched</th><th>Missing</th><th>Mismatch</th><th>Extra</th><th>Method</th></tr>
+    ${V.tables.map(r => { const bad = r.missing || r.mismatch || r.extra; return `<tr><td class="mono">${esc(r.table)}</td><td>${Number(r.truth).toLocaleString()}</td><td>${Number(r.ok).toLocaleString()}</td>
+      <td style="color:${r.missing ? "var(--bad)" : ""}">${r.missing}</td><td style="color:${r.mismatch ? "var(--bad)" : ""}">${r.mismatch}</td><td style="color:${r.extra ? "var(--bad)" : ""}">${r.extra}</td><td class="hint">${esc(r.method)} ${bad ? "" : "✓"}</td></tr>`; }).join("")}
+    </table></div></div>`;
+}
+function tabLogs(name, t) {
+  $("#tabBody").innerHTML = `<div class="panel"><div class="ph"><h2>${t.job ? esc(t.job.cmd) : "Logs"}</h2>${t.job ? chip(t.job.status) : ""}</div><div class="pb">
+    ${t.job ? `<div class="console" id="jobOut"></div>` : `<div class="empty">Nothing has run from the console yet. Logs of every step are also in the task's logs/ folder.</div>`}</div></div>`;
+  if (t.job) { if (t.job.status === "running") watchJob(name, t.job.id); else api(`/api/jobs/${t.job.id}?offset=0`).then(r => $("#jobOut").textContent = r.text); }
+}
+
+/* ---------------- kit + help ---------------- */
+function kit() {
+  view.innerHTML = `<div class="crumb">Discover › Diagnostic kits</div><div class="head"><div><h1>Diagnostic kits</h1><p>Two read-only kits the customer runs before any connectivity is set up: one on the Oracle database, one on the application code. Download them, or run them here.</p></div>
+      <div style="display:flex;gap:8px"><a class="btn primary" href="/api/diagnostic-kit">Download Oracle kit (.zip)</a><a class="btn primary" href="/api/code-kit">Download code kit (.zip)</a></div></div>
+    <div id="kitRun" style="margin-bottom:18px"></div>
+    <h2 style="margin:8px 0">How the customer uses the Oracle kit</h2>
+    <div class="grid">
+      <div class="panel" style="margin:0"><div class="pb"><h3 style="margin-top:0">1. DBA creates a read-only user</h3><p class="hint">Data dictionary only, no table data. Script included: <span class="mono">01-create-diagnostic-user.sql</span>.</p></div></div>
+      <div class="panel" style="margin:0"><div class="pb"><h3 style="margin-top:0">2. Customer runs the collector</h3><p class="hint">1–5 minutes. Any host with python3 (pip install oracledb; no Oracle client), or Docker. Nothing is written to Oracle.</p></div></div>
+      <div class="panel" style="margin:0"><div class="pb"><h3 style="margin-top:0">3. Customer sends the result</h3><p class="hint">They review <span class="mono">collector-report.md</span> and send <span class="mono">collector-output.json</span>: names and counts, no rows.</p></div></div>
+      <div class="panel" style="margin:0"><div class="pb"><h3 style="margin-top:0">4. Upload it to a task</h3><p class="hint">Task › Diagnostic › Upload result. The report, leftover list and plan are built from it.</p></div></div>
+    </div>
+    <div class="panel" style="margin-top:18px"><div class="ph"><h2>Code diagnostic kit (application SQL)</h2><a class="btn primary" href="/api/code-kit">Download code kit</a></div><div class="pb">
+      <p class="hint" style="margin-top:0">The second half of discovery: the customer runs it on their application source (Java, C#, Go, JS, Python, MyBatis/Hibernate XML, .sql). Python 3 only; the code is read on their machine and never leaves it.</p>
+      <ol class="hint"><li><span class="mono">python3 app/appscan.py /path/to/code --out out</span>: every SQL statement, Easy / Medium / Hard, effort, driver and configuration changes</li>
+      <li>Optional: <span class="mono">python3 app/aiconvert.py out/app-inventory.json</span> with their own AI access (data-like values masked)</li>
+      <li>Upload <span class="mono">out/app-inventory.json</span>: task › Application › Upload code report (one upload can cover every task)</li>
+      <li>After Validate, <b>Check application</b> proves each conversion on both databases and tunes from the statements</li></ol></div></div>
+    <div class="panel" style="margin-top:18px"><div class="ph"><h2>What it collects</h2></div><div class="tw"><table><tr><th>Section</th><th>Content</th></tr>
+    ${[["C00","Version, edition, CDB/PDB, RAC, character set, sizes"],["C01–C03","Object inventory, tables without primary keys, key types (hotspot risk)"],["C04–C06","Data types, collation and identifiers, sequences"],["C07","PL/SQL inventory with A/B/C complexity, triggers, jobs"],["C08–C10","Partitioning, MVs, synonyms, DB links, constraints and indexes, privileges"],["C11","Workload: top SQL, redo rate, sessions (AWR only if licensed)"],["C12–C13","Replication prerequisites (ARCHIVELOG, supplemental logging), open transactions, DDL churn"],["C14–C15","Feature usage (XML, Text, Java, AQ), network and TLS"]].map(r => `<tr><td class="mono">${r[0]}</td><td>${r[1]}</td></tr>`).join("")}
+    </table></div></div>`;
+  kitRunPanel();
+}
+
+/* ---------------- explore: application ---------------- */
+function grid(t, opts = {}) {
+  if (!t || !t.cols || !t.cols.length) return `<div class="empty">${opts.empty || "Nothing to show."}</div>`;
+  return `<div class="tw"><table><tr>${t.cols.map(c => `<th>${esc(c)}</th>`).join("")}${opts.act ? "<th></th>" : ""}</tr>
+    ${t.rows.map(r => `<tr>${r.map(v => `<td class="${/^-?[\d,.]+$/.test(v) ? "" : "mono"}" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(v)}">${esc(v)}</td>`).join("")}${opts.act ? `<td>${opts.act(r)}</td>` : ""}</tr>`).join("")}</table></div>`;
+}
+async function appPage() {
+  view.innerHTML = `<div class="crumb">Explore › Application</div><div class="head"><div><h1>Application</h1><p>The code that talks to Oracle: browse it, run it, and give it live traffic. The code diagnostic kit scans exactly these files.</p></div>
+    <button class="btn primary" id="apImp">Import application (.zip)</button></div><div id="ap">Loading…</div>`;
+  $("#apImp").onclick = () => {
+    const m = modal("Import an application", `<p class="hint">A zip of the source code (the modules that talk to the database; up to 20 MB). It's stored on this console server, visible to you${me.admin ? " (and other admins)" : " and the admin"}, and can be browsed and scanned by the code kit. To keep code on the customer's machine instead, they run the code kit themselves and upload only the report.</p>
+      <div class="row2"><div><label>Name</label><input id="imName" placeholder="acme-billing"></div><div><label>Description <small>(optional)</small></label><input id="imTitle" placeholder="Billing service, Java"></div></div>
+      <label>Source code (.zip)<input type="file" id="imZip" accept=".zip"></label><div id="imErr" class="err hidden"></div>`,
+      '<button class="btn" data-close>Cancel</button><button class="btn primary" id="imGo">Import</button>');
+    m.querySelectorAll("[data-close]").forEach(b => b.onclick = closeModal);
+    $("#imGo").onclick = async () => {
+      const fl = $("#imZip").files[0]; if (!fl) return toast("Choose a .zip");
+      if (fl.size > 20 * 1024 * 1024) return toast("Up to 20 MB");
+      $("#imGo").disabled = true; $("#imGo").textContent = "Importing…";
+      const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(",")[1]); fr.readAsDataURL(fl); });
+      try { const r = await api("/api/apps/import", {method: "POST", body: {name: $("#imName").value || fl.name.replace(/\.zip$/i, ""), title: $("#imTitle").value, content: b64}});
+        closeModal(); sessionStorage.setItem("mmApp", r.id); toast(`${r.files} files imported`); appPage(); }
+      catch (x) { $("#imErr").textContent = x.message; $("#imErr").classList.remove("hidden"); $("#imGo").disabled = false; $("#imGo").textContent = "Import"; }
+    };
+  };
+  let apps; try { apps = await api("/api/apps"); } catch (x) { $("#ap").innerHTML = `<div class="err">${esc(x.message)}</div>`; return; }
+  if (!apps.length) { $("#ap").innerHTML = `<div class="panel"><div class="empty">No applications yet: import one.</div></div>`; return; }
+  const sel = sessionStorage.getItem("mmApp") || apps[0].id;
+  const a = apps.find(x => x.id === sel) || apps[0];
+  $("#ap").innerHTML = `
+    <div class="panel"><div class="pb" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label style="margin:0">Application <select id="apSel">${apps.map(x => `<option value="${esc(x.id)}" ${x.id === a.id ? "selected" : ""}>${esc(x.id)}${x.builtin ? "" : " (imported)"}</option>`).join("")}</select></label>
+      <span class="hint">${esc(a.title)} · ${a.files.length} files</span>${a.builtin ? "" : ` <span class="chip">imported${a.owner ? " by " + esc(a.owner) : ""}</span> <button class="btn link" id="apDel" style="color:var(--bad)">Remove</button>`}
+      ${a.runnable ? "" : `<span class="hint">Browse and scan it with the code kit (Diagnostic kits › Run the code kit here); running needs a known entry point.</span>`}</div></div>
+    ${a.runnable ? `<div class="grid" style="margin-bottom:18px">
+      <div class="panel" style="margin:0"><div class="pb"><h3 style="margin-top:0">Run it</h3><p class="hint">Every read path of the app, once, against the Oracle source it runs on.</p><button class="btn primary" id="apRun">Run the application</button></div></div>
+      <div class="panel" style="margin:0"><div class="pb"><h3 style="margin-top:0">Live traffic</h3><p class="hint">New payments and orders, settlements, shipping: writes to PAYMENTS and ORDERS only (the online-path schemas).</p>
+        <div id="apTr"></div></div></div></div>
+      <div class="panel hidden" id="apOutP"><div class="ph"><h2>Output</h2><span class="hint" id="apOutH"></span></div><div class="pb"><pre class="console" id="apOut" style="max-height:360px"></pre></div></div>` : ""}
+    <div class="panel"><div class="ph"><h2>Code</h2></div><div class="pb" style="display:grid;grid-template-columns:minmax(200px,280px) 1fr;gap:14px">
+      <div style="max-height:560px;overflow:auto">${a.files.map(f => `<a href="#" class="mono" data-f="${esc(f.path)}" style="display:block;padding:3px 0;font-size:13px">${esc(f.path)}</a>`).join("")}</div>
+      <pre class="console" id="apCode" style="max-height:560px;margin:0">Pick a file.</pre></div></div>`;
+  $("#apSel").onchange = e => { sessionStorage.setItem("mmApp", e.target.value); appPage(); };
+  if ($("#apDel")) $("#apDel").onclick = async () => { if (await confirmModal(`Remove ${a.id}?`, "<p>Deletes the imported code from the console server. Kit results and tasks that used it keep their reports.</p>", "Remove")) {
+    try { await api(`/api/apps/${a.id}/delete`, {method: "POST"}); sessionStorage.removeItem("mmApp"); appPage(); } catch (x) { toast(x.message); } } };
+  $("#ap").querySelectorAll("[data-f]").forEach(l => l.onclick = async e => {
+    e.preventDefault(); $("#ap").querySelectorAll("[data-f]").forEach(x => x.style.fontWeight = ""); l.style.fontWeight = "700";
+    try { const r = await api(`/api/apps/${a.id}/file?path=${encodeURIComponent(l.dataset.f)}`); $("#apCode").textContent = r.text; } catch (x) { $("#apCode").textContent = x.message; }
+  });
+  const first = a.files.find(f => /payments\/repository\.py$|OrderDao\.java$/.test(f.path)) || a.files[0];
+  if (first) $(`[data-f="${first.path}"]`).click();
+  if (!a.runnable) return;
+  $("#apRun").onclick = async () => {
+    $("#apRun").disabled = true; $("#apRun").textContent = "Running…"; $("#apOutP").classList.remove("hidden"); $("#apOut").textContent = "";
+    try { const r = await api(`/api/apps/${a.id}/run`, {method: "POST"}); $("#apOut").textContent = r.output; $("#apOutH").textContent = `${r.ok ? "ok" : "failed"} · ${r.seconds}s · on ${r.source}`; }
+    catch (x) { $("#apOut").textContent = x.message; }
+    $("#apRun").disabled = false; $("#apRun").textContent = "Run the application";
+  };
+  const tr = async (t) => {
+    t = t || await api(`/api/apps/${a.id}/traffic`);
+    $("#apTr").innerHTML = t.running ? `<p><span class="chip run">running</span> <span class="hint">${esc(t.last || "")}</span></p><button class="btn" id="apStop">Stop traffic (write freeze)</button>`
+      : `${t.error ? `<div class="err">${esc(t.error)}</div>` : ""}<div style="display:flex;gap:8px;align-items:center"><label style="margin:0">Rate <select id="apRate"><option>2</option><option selected>5</option><option>10</option></select> /s</label><button class="btn primary" id="apStart">Start traffic</button></div>`;
+    if ($("#apStop")) $("#apStop").onclick = async () => tr(await api(`/api/apps/${a.id}/traffic`, {method: "POST", body: {action: "stop"}}));
+    if ($("#apStart")) $("#apStart").onclick = async () => { try { tr(await api(`/api/apps/${a.id}/traffic`, {method: "POST", body: {action: "start", rate: $("#apRate").value}})); } catch (x) { toast(x.message); } };
+  };
+  tr(a.traffic); pollTimer = setInterval(() => { if (location.hash.startsWith("#/app")) tr(); else clearInterval(pollTimer); }, 5000);
+}
+
+/* ---------------- explore: databases ---------------- */
+async function explorePage(id) {
+  id = id ? decodeURIComponent(id) : "";
+  view.innerHTML = `<div class="crumb">Explore › Databases</div><div class="head"><div><h1>Databases</h1><p>Read-only look at a source or target: what's there, how big, sample rows. Nothing is changed.</p></div></div><div id="ex">Loading…</div>`;
+  const eps = await api("/api/endpoints");
+  if (!id) id = (eps.find(e => e.schemas && e.schemas.length) || eps[0] || {}).id;
+  $("#ex").innerHTML = `<div class="panel"><div class="pb" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><label style="margin:0">Endpoint <select id="exSel">${eps.map(e => `<option value="${esc(e.id)}" ${e.id === id ? "selected" : ""}>${esc(e.id)} · ${e.engine === "oracle" ? "Oracle source" : "CockroachDB target"}</option>`).join("")}</select></label>
+    <button class="btn" id="exRef">Refresh</button><span class="hint" id="exH"></span></div></div><div id="exBody"><div class="panel"><div class="pb">Reading…</div></div></div>`;
+  $("#exSel").onchange = e => { location.hash = "#/explore/" + encodeURIComponent(e.target.value); };
+  const load = async () => {
+    $("#exBody").innerHTML = `<div class="panel"><div class="pb">Reading…</div></div>`; const t0 = Date.now();
+    let r; try { r = await api(`/api/endpoints/${encodeURIComponent(id)}/explore`, {method: "POST", body: {}}); } catch (x) { $("#exBody").innerHTML = `<div class="err">${esc(x.message)}</div>`; return; }
+    $("#exH").textContent = `read in ${((Date.now() - t0) / 1000).toFixed(1)} s`;
+    const d = r.data, rowsBtn = rr => `<button class="btn link" data-rows="${esc(rr[0])}.${esc(rr[1])}">Rows</button>`;
+    $("#exBody").innerHTML = r.engine === "oracle" ? `
+      <div class="panel"><div class="ph"><h2>Database</h2></div>${grid(d.database)}</div>
+      <div class="panel"><div class="ph"><h2>Schemas</h2></div>${grid(d.schemas)}</div>
+      <div class="panel"><div class="ph"><h2>Other objects</h2><span class="hint">sequences, views, PL/SQL, triggers, materialized views: what MOLT doesn't move on its own</span></div>${grid(d.objects, {empty: "Only tables."})}</div>
+      <div class="panel"><div class="ph"><h2>Tables</h2></div>${grid(d.tables, {act: rowsBtn})}</div>`
+      : `<div class="panel"><div class="ph"><h2>CockroachDB</h2></div>${grid(d.database)}${grid(d.info)}</div>
+      <div class="panel"><div class="ph"><h2>Tables</h2></div>${grid(d.tables, {act: rowsBtn, empty: "No tables yet: a migration task creates them."})}</div>`;
+    $("#exBody").querySelectorAll("[data-rows]").forEach(b => b.onclick = async () => {
+      const m = modal(`Rows: ${b.dataset.rows}`, `<div id="rowsB">Reading…</div>`, '<button class="btn primary" data-close>Close</button>');
+      m.querySelectorAll("[data-close]").forEach(x => x.onclick = closeModal);
+      try { const x = await api(`/api/endpoints/${encodeURIComponent(id)}/explore`, {method: "POST", body: {table: b.dataset.rows}});
+        $("#rowsB").innerHTML = `<p class="hint">${x.data.count ? `${esc(x.data.count.rows[0][0])} rows now; ` : ""}first 10 shown${x.engine === "oracle" ? " (DATE values shown with their time of day)" : ""}</p>${grid(x.data.rows)}`; }
+      catch (e) { $("#rowsB").innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+    });
+  };
+  $("#exRef").onclick = load; load();
+}
+
+/* ---------------- run the kits here ---------------- */
+async function kitRuns() {
+  const box = $("#kitRuns"); if (!box) return;
+  const runs = await api("/api/kit/runs");
+  box.innerHTML = !runs.length ? `<div class="empty">No runs yet.</div>` : `<div class="tw"><table><tr><th>Run</th><th>Status</th><th>Files it produced</th><th></th></tr>
+    ${runs.map(r => `<tr><td>${esc(r.label)}<div class="hint">${new Date(r.started * 1000).toLocaleTimeString()}${r.ended ? ` · ${Math.round(r.ended - r.started)} s` : ""}</div></td>
+      <td>${r.status === "done" ? chip("done") : r.status === "running" ? chip("running") : `<span class="chip bad">failed</span><div class="hint">${esc(r.error || "")}</div>`}</td>
+      <td>${r.files.map(f => `<a href="#" data-view="${r.id}|${esc(f.name)}" class="mono">${esc(f.name)}</a> <span class="hint">${Math.round(f.bytes / 1024)} KB</span> <a class="btn link" href="/api/kit/runs/${r.id}/file?name=${encodeURIComponent(f.name)}&download=1">download</a>`).join("<br>")}</td>
+      <td style="white-space:nowrap">${r.status === "done" ? `<a class="btn primary" href="#/kitrun/${r.id}">Open report</a> <button class="btn" data-use="${r.id}">${r.kind === "oracle" ? "Use for my tasks' diagnostic" : "Use in all my tasks"}</button>` : ""}</td></tr>`).join("")}</table></div>`;
+  box.querySelectorAll("[data-view]").forEach(l => l.onclick = async e => {
+    e.preventDefault(); const [rid, name] = l.dataset.view.split("|");
+    const txt = await (await fetch(`/api/kit/runs/${rid}/file?name=${encodeURIComponent(name)}`)).text();
+    const m = modal(name, `<pre class="console" style="max-height:65vh">${esc(name.endsWith(".json") ? JSON.stringify(JSON.parse(txt), null, 1).slice(0, 60000) : txt)}</pre>`, '<button class="btn primary" data-close>Close</button>');
+    m.querySelectorAll("[data-close]").forEach(x => x.onclick = closeModal);
+  });
+  box.querySelectorAll("[data-use]").forEach(b => b.onclick = async () => {
+    try { const r = await api(`/api/kit/runs/${b.dataset.use}/use`, {method: "POST"}); const n = Object.keys(r.tasks).length;
+      toast(n ? `${n} task(s): ` + Object.entries(r.tasks).map(([k, v]) => `${k.split("-").pop()} ${v}`).join(", ") : "No tasks to attach it to: create tasks first (or their diagnostic already ran)"); }
+    catch (x) { toast(x.message); }
+  });
+  if (runs.some(r => r.status === "running")) setTimeout(() => { if (location.hash.startsWith("#/kit")) kitRuns(); }, 4000);
+}
+async function kitRunPanel() {
+  const [eps, apps, ai] = await Promise.all([api("/api/endpoints"), api("/api/apps").catch(() => []), api("/api/ai").catch(() => ({enabled: false}))]);
+  const srcs = eps.filter(e => e.engine === "oracle");
+  $("#kitRun").innerHTML = `<div class="grid">
+    <div class="panel" style="margin:0"><div class="pb"><h3 style="margin-top:0">Run the Oracle kit here</h3><p class="hint">The same collector the customer runs: data dictionary only, no table data. Produces collector-output.json and collector-report.md.</p>
+      <div style="display:flex;gap:8px;align-items:center"><select id="krSrc">${srcs.map(e => `<option value="${esc(e.id)}" ${e.schemas && e.schemas.length ? "selected" : ""}>${esc(e.id)}</option>`).join("")}</select><button class="btn primary" id="krOra">Run</button></div></div></div>
+    <div class="panel" style="margin:0"><div class="pb"><h3 style="margin-top:0">Run the code kit here</h3><p class="hint">Scans the application's code for SQL: Easy / Medium / Hard, effort, driver changes. Produces app-inventory.json and app-report.md.</p>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select id="krApp">${apps.map(a => `<option value="${esc(a.id)}">${esc(a.id)}</option>`).join("")}</select>
+      <label style="margin:0;font-weight:400;display:flex;gap:6px;align-items:center" title="${ai.enabled ? "AI suggestions for Medium/Hard statements (data-like values masked); a few minutes" : "AI is off (Settings)"}"><input type="checkbox" id="krAi" style="width:auto" ${ai.enabled ? "" : "disabled"}> with AI</label>
+      <button class="btn primary" id="krCode">Run</button></div></div></div>
+    <div class="panel" style="margin:0"><div class="pb"><h3 style="margin-top:0">Upload a result the customer sent</h3><p class="hint">collector-output.json (Oracle kit) or app-inventory.json (code kit). No task needed: open the report, then use it in tasks when you create them.</p>
+      <label class="btn primary" style="margin:0">Upload result (.json)<input type="file" id="krUp" accept=".json" class="hidden"></label></div></div></div>
+    <div class="panel" style="margin-top:18px"><div class="ph"><h2>Runs and the files they produced</h2></div><div id="kitRuns"></div></div>`;
+  $("#krUp").onchange = async e => {
+    const fl = e.target.files[0]; if (!fl) return;
+    try { const r = await api("/api/kit/upload", {method: "POST", body: {content: await fl.text(), filename: fl.name}});
+      if (r.status !== "done") return toast(r.error || "couldn't read it");
+      location.hash = "#/kitrun/" + r.run; }
+    catch (x) { toast(x.message); }
+  };
+  $("#krOra").onclick = async () => { try { await api("/api/kit/oracle/run", {method: "POST", body: {endpoint: $("#krSrc").value}}); kitRuns(); } catch (x) { toast(x.message); } };
+  $("#krCode").onclick = async () => { try { await api("/api/kit/code/run", {method: "POST", body: {app: $("#krApp").value, ai: $("#krAi").checked}}); kitRuns(); } catch (x) { toast(x.message); } };
+  kitRuns();
+}
+
+/* ---------------- kit result reports (no task needed) ---------------- */
+const SECTION_TITLES = {C00_meta: "Database", C01_object_inventory: "Objects and size", C02_tables_without_pk: "Tables without a primary key", C03_pk_types: "Primary keys",
+  C04_type_histogram: "Data types", C05_collation: "Collation and names", C06_sequences: "Sequences", C07_routines: "PL/SQL and triggers", C08_partitioning_special: "Partitioning, MVs, links, synonyms",
+  C09_constraints_indexes: "Constraints and indexes", C10_privileges: "Users and privileges", C11_workload: "Workload (top SQL)", C12_cdc_prereqs: "Replication readiness",
+  C13_open_txn_ddl: "Open transactions and DDL", C14_features_extensions: "Features in use", C15_network_target: "Network"};
+const isRows = v => Array.isArray(v) && v.length && typeof v[0] === "object" && !Array.isArray(v[0]);
+const cell = v => v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+function objTable(rows, max = 300) {
+  const cols = [...new Set(rows.slice(0, 50).flatMap(r => Object.keys(r)))];
+  return `<div class="tw"><table><tr>${cols.map(c => `<th>${esc(c)}</th>`).join("")}</tr>${rows.slice(0, max).map(r => `<tr>${cols.map(c => `<td class="${typeof r[c] === "number" ? "" : "mono"}" style="max-width:360px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(cell(r[c]))}">${esc(cell(r[c]))}</td>`).join("")}</tr>`).join("")}</table></div>${rows.length > max ? `<p class="hint">first ${max} of ${rows.length}</p>` : ""}`;
+}
+function sectionHtml(sec) {
+  if (!sec) return `<div class="empty">Not collected.</div>`;
+  const scal = Object.entries(sec).filter(([k, v]) => k !== "_flags" && (v == null || typeof v !== "object"));
+  const lists = Object.entries(sec).filter(([k, v]) => k !== "_flags" && isRows(v));
+  return (scal.length ? `<div class="pb grid">${scal.map(([k, v]) => kv(k.replace(/_/g, " "), esc(cell(v)))).join("")}</div>` : "") +
+    lists.map(([k, v]) => `<div class="ph" style="border-top:1px solid var(--line)"><h3 style="margin:0">${esc(k.replace(/_/g, " "))}</h3><span class="hint">${v.length}</span></div>${objTable(v)}`).join("");
+}
+async function kitReport(rid) {
+  view.innerHTML = `<div class="crumb"><a href="#/kit">Diagnostic kits</a> › Report</div><div id="kr">Loading…</div>`;
+  let r; try { r = await api(`/api/kit/runs/${rid}`); } catch (x) { $("#kr").innerHTML = `<div class="err">${esc(x.message)}</div>`; return; }
+  const fname = r.kind === "oracle" ? "collector-output.json" : "app-inventory.json";
+  const doc = await (await fetch(`/api/kit/runs/${rid}/file?name=${fname}`)).json();
+  const dl = r.files.map(f => `<a class="btn" href="/api/kit/runs/${rid}/file?name=${encodeURIComponent(f.name)}&download=1">${esc(f.name)}</a>`).join(" ");
+  const head = `<div class="head"><div><h1>${r.kind === "oracle" ? "Oracle database report" : "Application report"}</h1><p>${esc(r.label)}</p></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${dl}<button class="btn primary" id="krUse">${r.kind === "oracle" ? "Use for my tasks' diagnostic" : "Use in all my tasks"}</button></div></div>`;
+  const tabs = (list, cur) => `<div class="tabs">${list.map(([k, l]) => `<a href="#" data-tab="${k}" class="${k === cur ? "on" : ""}">${esc(l)}</a>`).join("")}</div><div id="krBody"></div>`;
+  let render;
+  if (r.kind === "oracle") {
+    const m = doc.meta || {}, c01 = doc.C01_object_inventory || {}, flags = Object.entries(doc).flatMap(([k, v]) => (v && v._flags || []).map(f => ({...f, section: SECTION_TITLES[k] || k})));
+    const sev = {high: 0, medium: 1, low: 2};
+    flags.sort((a, b) => (sev[a.severity] ?? 3) - (sev[b.severity] ?? 3));
+    const owners = {}; (c01.objects_by_owner_type || []).forEach(o => { (owners[o.owner] = owners[o.owner] || {})[o.object_type] = o.count; });
+    (c01.segment_bytes_by_owner || []).forEach(o => { (owners[o.owner] = owners[o.owner] || {}).MB = Math.round(o.bytes / 1048576); });
+    const types = ["TABLE", "VIEW", "MATERIALIZED VIEW", "SEQUENCE", "PACKAGE", "PROCEDURE", "FUNCTION", "TRIGGER", "TYPE", "SYNONYM"].filter(t => Object.values(owners).some(o => o[t]));
+    const c12 = doc.C12_cdc_prereqs || {};
+    const sections = Object.keys(doc).filter(k => k !== "meta");
+    render = tab => {
+      if (tab === "overview") $("#krBody").innerHTML = `
+        <div class="panel"><div class="ph"><h2>Database</h2></div><div class="pb grid">
+          ${kv("Version", esc(m.version || ""))}${kv("Edition / platform", esc([m.edition, m.flavor].filter(Boolean).join(" · ")))}${kv("Database", esc(m.database || m.db_name || ""))}${kv("Multitenant (CDB)", esc(m.is_cdb || ""))}
+          ${kv("Application schemas", esc(c01.application_schema_count ?? ""))}${kv("Tables", esc(c01.table_count ?? ""))}${kv("Estimated rows", Number(c01.total_est_rows || 0).toLocaleString())}${kv("Application data", Math.round((c01.total_application_bytes || 0) / 1048576).toLocaleString() + " MB")}
+          ${kv("Collected", esc((m.collected_at || "").replace("T", " ").slice(0, 16) + " by " + (m.collected_by || "?")))}${kv("Findings", `<span class="chip bad">${flags.filter(f => f.severity === "high").length} high</span> <span class="chip warn">${flags.filter(f => f.severity === "medium").length} medium</span> <span class="chip">${flags.filter(f => f.severity === "low").length} low</span>`)}</div></div>
+        <div class="panel"><div class="ph"><h2>Ready for online migration?</h2></div><div class="pb grid">
+          ${[["ARCHIVELOG", c12.log_mode === "ARCHIVELOG"], ["FORCE LOGGING", c12.force_logging === "YES"], ["Supplemental logging (minimal)", ["YES", "IMPLICIT"].includes(c12.supplemental_log_data_min)], ["Supplemental logging (primary key)", c12.supplemental_log_data_pk === "YES"]]
+            .map(([k, ok]) => kv(k, ok ? '<span class="chip ok">yes</span>' : '<span class="chip warn">no: the DBA script adds it</span>')).join("")}</div></div>
+        <div class="panel"><div class="ph"><h2>Schemas</h2><span class="hint">${Object.keys(owners).length}</span></div><div class="tw"><table><tr><th>Schema</th>${types.map(t => `<th>${esc(t.toLowerCase())}s</th>`).join("")}<th>MB</th></tr>
+          ${Object.entries(owners).sort().map(([o, v]) => `<tr><td class="mono"><b>${esc(o)}</b></td>${types.map(t => `<td>${v[t] || ""}</td>`).join("")}<td>${v.MB ?? ""}</td></tr>`).join("")}</table></div></div>`;
+      else if (tab === "findings") $("#krBody").innerHTML = `<div class="panel"><div class="tw"><table><tr><th>Severity</th><th>Finding</th><th>Count</th><th>What it means for the migration</th><th>Objects</th></tr>
+        ${flags.map(f => `<tr><td>${f.severity === "high" ? '<span class="chip bad">high</span>' : f.severity === "medium" ? '<span class="chip warn">medium</span>' : '<span class="chip">low</span>'}</td><td class="mono">${esc(f.code)}<div class="hint">${esc(f.section)}</div></td><td>${esc(f.count ?? "")}</td><td>${esc(f.message || "")}</td>
+          <td class="mono hint" style="max-width:320px">${esc((f.objects || []).slice(0, 8).join(", "))}${(f.objects || []).length > 8 ? ` +${f.objects.length - 8}` : ""}</td></tr>`).join("")}</table></div></div>`;
+      else if (tab === "json") $("#krBody").innerHTML = `<div class="panel"><div class="pb"><pre class="console" style="max-height:70vh">${esc(JSON.stringify(doc, null, 1).slice(0, 400000))}</pre></div></div>`;
+      else $("#krBody").innerHTML = `<div class="panel"><div class="ph"><h2>${esc(SECTION_TITLES[tab] || tab)}</h2></div>${sectionHtml(doc[tab])}</div>`;
+    };
+    $("#kr").innerHTML = head + tabs([["overview", "Overview"], ["findings", `Findings (${flags.length})`], ...sections.map(k => [k, SECTION_TITLES[k] || k]), ["json", "Raw JSON"]], "overview");
+  } else {
+    const sm = doc.summary || {}, items = doc.items || [], code = doc.code || [];
+    const seen = new Set(), stm = items.filter(i => !["ddl", "data"].includes(i.kind) && !seen.has(i.source + i.fingerprint) && seen.add(i.source + i.fingerprint));
+    const clsChip = c => ({ok: '<span class="chip ok">compatible</span>', easy: '<span class="chip">easy</span>', medium: '<span class="chip warn">medium</span>', hard: '<span class="chip bad">hard</span>'}[c] || esc(c));
+    render = tab => {
+      if (tab === "overview") $("#krBody").innerHTML = `
+        <div class="panel"><div class="ph"><h2>Summary</h2></div><div class="pb grid">
+          ${kv("Files scanned", esc(doc.files ?? ""))}${kv("Distinct SQL statements", esc(sm.unique ?? stm.length))}${kv("Compatible as is", esc((sm.by_cls || {}).ok || 0))}${kv("Easy (rule rewrite)", esc((sm.by_cls || {}).easy || 0))}
+          ${kv("Medium", esc((sm.by_cls || {}).medium || 0))}${kv("Hard", esc((sm.by_cls || {}).hard || 0))}${kv("PL/SQL blocks", esc(sm.plsql_units ?? 0))}${kv("Estimated effort", esc((sm.hours ?? "?") + " h"))}
+          ${kv("AI suggestions included", esc(items.filter(i => i.ai && i.ai.sql).length))}${kv("Scanned", esc(doc.scanned_at || ""))}</div></div>
+        <div class="panel"><div class="ph"><h2>By module</h2><span class="hint">a module folder usually maps to a schema</span></div><div class="tw"><table><tr><th>Module</th><th>Compatible</th><th>Easy</th><th>Medium</th><th>Hard</th><th>Size</th></tr>
+          ${Object.entries(sm.modules || {}).sort().map(([k, v]) => `<tr><td class="mono">${esc(k)}</td><td>${v.ok || 0}</td><td>${v.easy || 0}</td><td>${v.medium || 0}</td><td>${v.hard || 0}</td><td><b>${esc(v.size || "")}</b></td></tr>`).join("")}</table></div></div>
+        <div class="panel"><div class="ph"><h2>Oracle constructs found</h2></div><div class="tw"><table><tr><th>Rule</th><th>Construct</th><th>Statements</th></tr>
+          ${(sm.rules || []).map(([id, n]) => `<tr><td class="mono">${esc(id)}</td><td>${esc((sm.rule_titles || {})[id] || "")}</td><td>${n}</td></tr>`).join("")}</table></div></div>`;
+      else if (tab === "statements") {
+        const mods = [...new Set(stm.map(i => i.module))].sort();
+        $("#krBody").innerHTML = `<div class="panel"><div class="pb" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <select id="fCls"><option value="">every class</option><option>ok</option><option>easy</option><option>medium</option><option>hard</option></select>
+          <select id="fMod"><option value="">every module</option>${mods.map(x => `<option>${esc(x)}</option>`).join("")}</select>
+          <input id="fQ" placeholder="search SQL or file" style="flex:1;min-width:200px"><span class="hint" id="fN"></span></div><div id="stList"></div></div>`;
+        const draw = () => {
+          const c = $("#fCls").value, mo = $("#fMod").value, qq = $("#fQ").value.toLowerCase();
+          const rows = stm.filter(i => (!c || i.cls === c) && (!mo || i.module === mo) && (!qq || (i.sql + i.file).toLowerCase().includes(qq)));
+          $("#fN").textContent = `${rows.length} of ${stm.length}`;
+          $("#stList").innerHTML = `<div class="tw"><table><tr><th>Where</th><th>Class</th><th>Oracle constructs</th><th>SQL</th></tr>${rows.map(i => `<tr style="cursor:pointer" data-id="${esc(i.id)}"><td class="mono">${esc(i.file)}:${i.line}</td><td>${clsChip(i.cls)}</td><td class="mono">${esc(i.rules.join(", "))}</td>
+            <td class="mono" style="max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(i.sql)}</td></tr>`).join("")}</table></div>`;
+          $("#stList").querySelectorAll("[data-id]").forEach(tr => tr.onclick = () => {
+            const i = stm.find(x => x.id === tr.dataset.id);
+            const mm = modal(`${i.file}:${i.line}`, `<p>${clsChip(i.cls)} <span class="mono hint">${esc(i.rules.map(x => x + " " + ((sm.rule_titles || {})[x] || "")).join(" · "))}</span></p>
+              <h3>Oracle</h3><pre class="console">${esc(i.sql)}</pre>${i.rewrite ? `<h3>CockroachDB (rule rewrite)</h3><pre class="console">${esc(i.rewrite)}</pre>` : ""}
+              ${i.ai ? `<h3>${i.ai.manual ? "AI: move to the application" : "CockroachDB (AI suggestion, confidence " + esc(i.ai.confidence || "?") + ")"}</h3>${i.ai.sql ? `<pre class="console">${esc(i.ai.sql)}</pre>` : ""}<p class="hint">${esc(i.ai.notes || "")}</p>` : ""}
+              <p class="hint">Suggestions count only after the console proves them on both databases (task › Application, after the data is migrated).</p>`, '<button class="btn primary" data-close>Close</button>');
+            mm.querySelectorAll("[data-close]").forEach(x => x.onclick = closeModal);
+          });
+        };
+        ["#fCls", "#fMod"].forEach(x => $(x).onchange = draw); $("#fQ").oninput = draw; draw();
+      } else if (tab === "config") $("#krBody").innerHTML = `<div class="panel">${code.length ? objTable(code.map(c => ({rule: c.rule, finding: c.title, class: c.cls, file: c.file + ":" + c.line, change: c.fix, example: c.snippet}))) : `<div class="empty">No driver or configuration findings.</div>`}</div>`;
+      else $("#krBody").innerHTML = `<div class="panel"><div class="pb"><pre class="console" style="max-height:70vh">${esc(JSON.stringify(doc, null, 1).slice(0, 400000))}</pre></div></div>`;
+    };
+    $("#kr").innerHTML = head + tabs([["overview", "Overview"], ["statements", `Statements (${stm.length})`], ["config", `Drivers and configuration (${code.length})`], ["json", "Raw JSON"]], "overview");
+  }
+  $("#kr").querySelectorAll("[data-tab]").forEach(a => a.onclick = e => { e.preventDefault(); $("#kr").querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x === a)); render(a.dataset.tab); });
+  render("overview");
+  $("#krUse").onclick = async () => {
+    try { const x = await api(`/api/kit/runs/${rid}/use`, {method: "POST"}); const n = Object.keys(x.tasks).length;
+      toast(n ? `${n} task(s): ` + Object.entries(x.tasks).map(([k, v]) => `${k.split("-").pop()} ${v}`).join(", ") : "No tasks yet: create them (Migration tasks), then come back and press this again"); }
+    catch (e) { toast(e.message); }
+  };
+}
+function help() {
+  const card = (n, title, body, href, cta) => `<div class="panel" style="margin:0"><div class="pb"><div class="kv"><div class="k">Step ${n}</div><div class="v">${title}</div></div><p class="hint" style="min-height:58px">${body}</p><a class="btn primary" href="${href}">${cta}</a></div></div>`;
+  view.innerHTML = `<div class="crumb">Start here</div><div class="head"><div><h1>How it works</h1><p>Oracle to CockroachDB in four steps, on top of MOLT (Fetch, Verify, Replicator). Every step is the same <span class="mono">mm</span> command and is recorded in the task's Migration Blueprint.</p></div></div>
+    <div class="grid" style="margin-bottom:18px">
+      ${card(1, "Discover", "Two read-only kits the customer runs (or you run here): the Oracle kit reads the data dictionary, the code kit finds the SQL in the application. Open each result as a report, no task needed.", "#/kit", "Diagnostic kits")}
+      ${card(2, "Explore", "Look at the application's code and run it, and browse the source and target databases: schemas, objects, sizes, sample rows. Read-only.", "#/app", "Application")}
+      ${card(3, "Migrate", "Endpoints with Test connection, one task per schema, then one button per step or <b>One click</b> to the cut-over gate. Offline or online (load while live, replicate, short write freeze).", "#/tasks", "Migration tasks")}
+      ${card(4, "Prove the application", "After the data is migrated, each application statement runs on Oracle and its conversion on CockroachDB against the same data: results must be identical. Then indexes and settings are tuned from those statements.", "#/tasks", "Open a task › Application")}
+    </div>
+    <div class="panel"><div class="ph"><h2>The migration steps (per task)</h2></div><div class="tw"><table><tr><th>Step</th><th>What happens</th><th>Changes</th></tr>
+    ${[["Diagnose","Read-only collector on Oracle; readiness report, leftover list, recommended path","Nothing"],["Decide path","Offline (full load with downtime) or online (full load + CDC + short freeze)","Nothing"],["Convert schema","Oracle DDL → CockroachDB DDL, test-applied on a scratch database","Scratch database (dropped)"],["Prepare","Checks Oracle prerequisites; writes a DBA script if needed; creates target tables","Target only"],["Full load","MOLT Fetch + separate pass for tables without a PK + object-type side-load","Target only"],["Replicate","MOLT Replicator from Oracle LogMiner","Target only"],["Finalize","Indexes and defaults; FKs and sequences at cut-over when replicating","Target only"],["Validate","MOLT Verify row by row + row counts","Nothing"],["Cut over","Freeze, drain, reload, final validation (blocks the switch on any difference), FKs, sequences","Target only"],["Retire","Checks nothing still uses Oracle; cleanup script","Nothing"]].map(r => `<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td class="hint">${r[2]}</td></tr>`).join("")}
+    </table></div></div>
+    <div class="grid" style="margin-top:18px">
+      <div class="callout">Oracle is never modified by the console. Anything Oracle needs (ARCHIVELOG, supplemental logging, the replication sentinel table) comes out as a script for the customer's DBA.</div>
+      <div class="callout">Validation goes beyond MOLT Verify: it also compares every Oracle DATE value (time of day included), and cut-over is blocked unless every table matches.</div>
+      <div class="callout">AI is optional and off unless an admin turns it on (Settings). It suggests conversions for Medium/Hard SQL; nothing counts until it's proven on both databases.</div>
+    </div>`;
+}
+start().catch(showAuth);
+</script>
+</body>
+</html>

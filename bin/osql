@@ -1,0 +1,1233 @@
+#!/usr/bin/env python3
+"""osql: the subset of SQL*Plus the Migration Method uses, on python-oracledb in thin mode.
+
+Pure Python: no Oracle Instant Client, no SQL*Plus. Scripts written for `sqlplus -S -L /nolog` run unchanged:
+
+    osql -S -L /nolog <script.sql
+    osql -S -L user/pass@//host:1521/SERVICE [as sysdba] <script.sql
+    osql -S -L "oracle://user:pass@host:1521/SERVICE" @script.sql arg1 arg2
+    osql --version
+
+Supported: CONNECT (user/pass@//host:port/svc, user/pass@host:port/svc, TNS alias via TNS_ADMIN, oracle:// URLs,
+AS SYSDBA|SYSOPER|...), SET (HEADING FEEDBACK PAGESIZE LINESIZE LONG COLSEP NULL NUMWIDTH DEFINE SERVEROUTPUT VERIFY
+ARRAYSIZE AUTOCOMMIT SQLBLANKLINES MARKUP CSV ...; options that only affect a terminal are accepted and ignored),
+WHENEVER SQLERROR EXIT [SUCCESS|FAILURE|WARNING|n|SQL.SQLCODE] [COMMIT|ROLLBACK] | CONTINUE, DEFINE / UNDEFINE,
+&x / &&x / &1 substitution, PROMPT, SPOOL file [APPEND|REPLACE] | OFF, @file / @@file / START file [args],
+EXEC[UTE], COLUMN name FORMAT An|999,999 / HEADING / CLEAR, PL/SQL blocks and CREATE PROCEDURE/PACKAGE/TYPE/TRIGGER
+ended by `/`, `/` to re-run, DBMS_OUTPUT with SERVEROUTPUT ON, EXIT/QUIT [code] [COMMIT|ROLLBACK],
+CLOB/NCLOB/BLOB/XMLTYPE/object-type output, NLS_DATE_FORMAT / NLS_TIMESTAMP_FORMAT honoured for DATE/TIMESTAMP.
+Errors print like SQL*Plus (`ERROR at line n:` then `ORA-nnnnn: ...`; `SP2-nnnn: ...` for script errors) and the
+exit code follows SQL*Plus (SQL.SQLCODE is the Oracle error number modulo 256).
+
+Not supported (python-oracledb thin limits): Oracle Database older than 12.1, Native Network Encryption /
+checksumming (use TLS: tcps:// or ?protocol=tcps), OS authentication (`/ as sysdba`), STARTUP/SHUTDOWN.
+"""
+import datetime
+import decimal
+import os
+import re
+import sys
+import urllib.parse
+
+VERSION = "1.0"
+
+
+def _reexec_with_oracledb():
+    """python3 on PATH may not have python-oracledb: try the interpreters mm knows about before giving up."""
+    here = os.path.dirname(os.path.realpath(__file__))
+    cands = [os.environ.get("MM_PYTHON"), "/opt/venv/bin/python", os.path.expanduser("~/.mm/venv/bin/python"),
+             os.path.expanduser("~/.mm-lab/venv/bin/python"), os.path.join(os.path.dirname(here), ".venv", "bin", "python")]
+    if os.environ.get("OSQL_REEXEC") != "1":
+        for c in cands:
+            if c and os.path.exists(c) and os.path.abspath(c) != os.path.abspath(sys.executable):
+                os.environ["OSQL_REEXEC"] = "1"
+                os.execv(c, [c, os.path.realpath(__file__)] + sys.argv[1:])
+    sys.stdout.write("osql: python-oracledb is not installed for " + sys.executable +
+                     "\n  pip install oracledb   (or point MM_PYTHON at an interpreter that has it;"
+                     " MM_SQLPLUS=sqlplus uses a full Oracle client instead)\n")
+    sys.exit(1)
+
+
+try:
+    import oracledb
+except ImportError:
+    _reexec_with_oracledb()
+
+oracledb.defaults.fetch_lobs = False        # CLOB -> str, BLOB -> bytes (up to 1 GB, like SET LONG)
+oracledb.defaults.fetch_decimals = True     # NUMBER -> Decimal: exact, like SQL*Plus
+
+LONG_TYPES = tuple(t for t in (oracledb.DB_TYPE_CLOB, oracledb.DB_TYPE_NCLOB, oracledb.DB_TYPE_LONG, oracledb.DB_TYPE_XMLTYPE,
+                               getattr(oracledb, "DB_TYPE_JSON", None)) if t is not None)
+PLSQL_START = re.compile(r"^\s*(DECLARE|BEGIN|<<)|^\s*CREATE\s+(OR\s+REPLACE\s+)?((NON)?EDITIONABLE\s+|EDITIONING\s+)?"
+                         r"(FUNCTION|PROCEDURE|PACKAGE|TRIGGER|TYPE|LIBRARY|JAVA)\b", re.I)
+
+FEEDBACK_VERB = {"CREATE": "created", "DROP": "dropped", "ALTER": "altered", "TRUNCATE": "truncated",
+                 "COMMENT": "created", "ANALYZE": "analyzed", "RENAME": "renamed", "PURGE": "purged",
+                 "FLASHBACK": "flashback complete", "AUDIT": "succeeded", "NOAUDIT": "succeeded"}
+OBJ_WORDS = ["PACKAGE BODY", "TYPE BODY", "MATERIALIZED VIEW LOG", "MATERIALIZED VIEW", "PUBLIC SYNONYM",
+             "PUBLIC DATABASE LINK", "DATABASE LINK", "PLUGGABLE DATABASE", "UNIQUE INDEX", "BITMAP INDEX",
+             "GLOBAL TEMPORARY TABLE", "PRIVATE TEMPORARY TABLE", "TABLE", "VIEW", "INDEX", "SEQUENCE", "SYNONYM",
+             "USER", "ROLE", "PROFILE", "PROCEDURE", "FUNCTION", "PACKAGE", "TRIGGER", "TYPE", "TABLESPACE",
+             "DIRECTORY", "CONTEXT", "LIBRARY", "JAVA", "CLUSTER", "SESSION", "SYSTEM", "DATABASE", "DIMENSION",
+             "OUTLINE", "EDITION", "AUDIT POLICY"]
+OBJ_NAMES = {"UNIQUE INDEX": "Index", "BITMAP INDEX": "Index", "GLOBAL TEMPORARY TABLE": "Table",
+             "PRIVATE TEMPORARY TABLE": "Table", "PUBLIC SYNONYM": "Synonym", "PUBLIC DATABASE LINK": "Database link"}
+
+
+class ScriptExit(Exception):
+    def __init__(self, code):
+        self.code = code
+
+
+# ------------------------------------------------------------------ date formatting (thin mode formats on the client)
+MONTHS = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"]
+DAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"]
+FMT_TOKENS = re.compile(r'"[^"]*"|FF[1-9]?|YYYY|SYYYY|RRRR|YYY|YY|RR|Y|MONTH|MON|MM|DDD|DD|DAY|DY|D|HH24|HH12|HH|MI|SSSSS|SS'
+                        r'|AM|PM|A\.M\.|P\.M\.|TZH|TZM|TZR|TZD|X|J|Q|WW|IW|W|FM|.', re.I | re.S)
+
+
+def _case(word, tok):
+    if tok.isupper():
+        return word.upper()
+    if tok[0].isupper():
+        return word.capitalize()
+    return word.lower()
+
+
+def ora_datetime(v, fmt, ff=6, tz=True):
+    """Render a datetime with an Oracle format mask (the common elements). ff: digits for a bare FF;
+    tz=False drops time-zone elements (thin mode returns TIMESTAMP WITH TIME ZONE without its offset)."""
+    out, fm = [], False
+    for tok in FMT_TOKENS.findall(fmt):
+        u = tok.upper()
+        if tok.startswith('"'):
+            out.append(tok[1:-1]); continue
+        if u == "FM":
+            fm = not fm; continue
+        pad = (lambda s, n: str(int(s))) if fm else (lambda s, n: str(s).zfill(n))
+        if u in ("YYYY", "RRRR", "SYYYY"):
+            out.append(pad(v.year, 4))
+        elif u == "YYY":
+            out.append(pad(v.year % 1000, 3))
+        elif u in ("YY", "RR"):
+            out.append(pad(v.year % 100, 2))
+        elif u == "Y":
+            out.append(str(v.year % 10))
+        elif u == "MONTH":
+            m = _case(MONTHS[v.month - 1], tok)
+            out.append(m if fm else m.ljust(9))
+        elif u == "MON":
+            out.append(_case(MONTHS[v.month - 1][:3], tok))
+        elif u == "MM":
+            out.append(pad(v.month, 2))
+        elif u == "DDD":
+            out.append(pad(v.timetuple().tm_yday, 3))
+        elif u == "DD":
+            out.append(pad(v.day, 2))
+        elif u == "DAY":
+            d = _case(DAYS[v.weekday()], tok)
+            out.append(d if fm else d.ljust(9))
+        elif u == "DY":
+            out.append(_case(DAYS[v.weekday()][:3], tok))
+        elif u == "D":
+            out.append(str((v.weekday() + 1) % 7 + 1))
+        elif u == "HH24":
+            out.append(pad(v.hour, 2))
+        elif u in ("HH", "HH12"):
+            out.append(pad((v.hour % 12) or 12, 2))
+        elif u == "MI":
+            out.append(pad(v.minute, 2))
+        elif u == "SSSSS":
+            out.append(pad(v.hour * 3600 + v.minute * 60 + v.second, 5))
+        elif u == "SS":
+            out.append(pad(v.second, 2))
+        elif u.startswith("FF"):
+            n = int(u[2:] or ff)
+            out.append(str(getattr(v, "microsecond", 0)).zfill(6).ljust(n, "0")[:n])
+        elif u in ("AM", "PM"):
+            out.append(_case("AM" if v.hour < 12 else "PM", tok))
+        elif u in ("A.M.", "P.M."):
+            out.append(_case("A.M." if v.hour < 12 else "P.M.", tok))
+        elif u == "X":
+            out.append(".")
+        elif u in ("TZH", "TZM", "TZR", "TZD") and not tz:
+            continue
+        elif u in ("TZH", "TZM", "TZR", "TZD"):
+            off = v.utcoffset() if getattr(v, "tzinfo", None) else None
+            mins = int(off.total_seconds() // 60) if off is not None else 0
+            if u == "TZH":
+                out.append(("-" if mins < 0 else "+") + str(abs(mins) // 60).zfill(2))
+            elif u == "TZM":
+                out.append(str(abs(mins) % 60).zfill(2))
+            else:
+                out.append(("-" if mins < 0 else "+") + str(abs(mins) // 60).zfill(2) + ":" + str(abs(mins) % 60).zfill(2))
+        elif u == "J":
+            out.append(str(v.toordinal() + 1721425))
+        elif u == "Q":
+            out.append(str((v.month - 1) // 3 + 1))
+        elif u in ("WW",):
+            out.append(pad((v.timetuple().tm_yday - 1) // 7 + 1, 2))
+        elif u == "IW":
+            out.append(pad(v.isocalendar()[1], 2))
+        elif u == "W":
+            out.append(str((v.day - 1) // 7 + 1))
+        else:
+            out.append(tok)
+    return "".join(out).rstrip() if not tz else "".join(out)
+
+
+# ------------------------------------------------------------------ connect strings
+def parse_connect(s):
+    """'user/pass@dsn [as sysdba]' | 'oracle://user:pass@host:port/svc' | '/nolog' -> dict or None."""
+    s = s.strip()
+    mode = None
+    m = re.search(r"\s+as\s+(sysdba|sysoper|sysasm|sysbackup|sysdg|syskm|sysrac)\s*$", s, re.I)
+    if m:
+        mode = m.group(1).upper(); s = s[:m.start()].strip()
+    if s.lower() == "/nolog" or not s:
+        return None
+    if re.match(r"^oracle(\+\w+)?://", s, re.I):
+        u = urllib.parse.urlsplit(s)
+        user = urllib.parse.unquote(u.username or "")
+        pw = urllib.parse.unquote(u.password or "")
+        dsn = f"{u.hostname}:{u.port or 1521}{u.path or ''}"
+        if u.query:
+            dsn += "?" + u.query
+        q = urllib.parse.parse_qs(u.query)
+        if "mode" in q and not mode:
+            mode = q["mode"][0].upper()
+        return {"user": user, "password": pw, "dsn": dsn, "mode": mode}
+    user, pw, dsn = s, None, None
+    # user/pass@dsn: the password may be double-quoted (it can contain / or @)
+    m = re.match(r'^("[^"]+"|[^/@]*)(?:/("[^"]*"|[^@]*))?(?:@(.*))?$', s, re.S)
+    if m:
+        user, pw, dsn = m.group(1), m.group(2), m.group(3)
+        if pw and pw.startswith('"') and pw.endswith('"'):
+            pw = pw[1:-1]
+    if dsn and dsn.startswith("//"):
+        dsn = dsn[2:]
+    if dsn and len(dsn) > 1 and dsn[0] == '"' and dsn[-1] == '"':
+        dsn = dsn[1:-1]
+    return {"user": user, "password": pw, "dsn": dsn, "mode": mode}
+
+
+# ------------------------------------------------------------------ the interpreter
+class OSql:
+    def __init__(self, out):
+        self.out = out
+        self.spool = None
+        self.conn = None
+        self.defines = {"_O_VERSION": "", "_CONNECT_IDENTIFIER": "", "_USER": ""}
+        self.args = []
+        self.on_error = None            # None = CONTINUE; else (code spec, commit|rollback)
+        self.s = {"heading": True, "feedback": 6, "pagesize": 14, "linesize": 80, "long": 80, "longchunksize": 80,
+                  "colsep": " ", "null": "", "numwidth": 10, "define": "&", "verify": True, "serveroutput": False,
+                  "arraysize": 15, "autocommit": False, "sqlblanklines": False, "csv": False, "csv_delim": ",",
+                  "csv_quote": True, "echo": False, "termout": True, "concat": ".", "escape": None}
+        self.columns = {}               # name(upper) -> {"format": str, "heading": str}
+        self.nls = {}
+        self.buffer = None              # last SQL/PL-SQL statement, for `/`
+        self.last_code = 0
+        self.depth = 0
+
+    # ---------------------------------------------------------- output
+    def emit(self, text=""):
+        line = text + "\n"
+        if self.s["termout"] or self.depth == 0:
+            self.out.write(line)
+        if self.spool:
+            self.spool.write(line)
+
+    def sp2(self, msg):
+        self.emit(msg)
+
+    # ---------------------------------------------------------- substitution
+    def substitute(self, line):
+        ch = self.s["define"]
+        if not ch or ch not in line:
+            return line, False
+        out, i, changed = [], 0, False
+        while i < len(line):
+            c = line[i]
+            if self.s["escape"] and c == self.s["escape"] and line[i + 1:i + 2] == ch:
+                out.append(ch); i += 2; changed = True; continue
+            if c != ch:
+                out.append(c); i += 1; continue
+            j, perm = i + 1, False
+            if line[j:j + 1] == ch:
+                perm, j = True, j + 1
+            m = re.match(r"[A-Za-z0-9_$#]+", line[j:])
+            if not m:
+                out.append(line[i:j]); i = j; continue
+            name = m.group(0); j += len(name)
+            if self.s["concat"] and line[j:j + 1] == self.s["concat"]:
+                j += 1
+            key = name.upper()
+            if name.isdigit():
+                n = int(name)
+                if 0 < n <= len(self.args):
+                    val = self.args[n - 1]
+                elif key in self.defines:
+                    val = self.defines[key]
+                else:
+                    sys.stderr.write(f"osql: substitution variable &{name} has no value (no argument {n})\n")
+                    out.append(line[i:j]); i = j; continue
+            elif key in self.defines:
+                val = self.defines[key]
+            else:
+                sys.stderr.write(f"osql: substitution variable &{name} is not defined (SQL*Plus would prompt for it)\n")
+                out.append(line[i:j]); i = j; continue
+            if perm:
+                self.defines[key] = val
+            out.append(val); i = j; changed = True
+        return "".join(out), changed
+
+    # ---------------------------------------------------------- connection
+    def connect(self, spec):
+        if self.conn:
+            try:
+                self.conn.commit(); self.conn.close()
+            except oracledb.Error:
+                pass
+            self.conn = None
+        c = parse_connect(spec)
+        if c is None:
+            return True
+        if not c["user"] or c["user"] == "/" or c["password"] is None and not c["dsn"]:
+            self.emit("ERROR:\nORA-01017: invalid username/password; logon denied\n")
+            self.emit("osql: OS authentication (/ as sysdba) needs a full Oracle client; connect with a user and password")
+            return self.sql_failed(1017)
+        dsn = c["dsn"] or os.environ.get("TWO_TASK")
+        if not dsn:
+            self.emit("ERROR:\nORA-12162: TNS:net service name is incorrectly specified\n")
+            self.emit("osql: give a connect identifier (user/password@//host:port/service); there is no local bequeath connection")
+            return self.sql_failed(12162)
+        kw = {"user": c["user"][1:-1] if c["user"].startswith('"') else c["user"], "password": c["password"] or "", "dsn": dsn}
+        if c["mode"]:
+            kw["mode"] = getattr(oracledb, "AUTH_MODE_" + c["mode"])
+        tns = os.environ.get("TNS_ADMIN")
+        if tns and c["dsn"] and not re.search(r"[:/]", c["dsn"]):
+            kw["config_dir"] = tns
+        try:
+            self.conn = oracledb.connect(**kw)
+        except oracledb.Error as e:
+            self.emit("ERROR:")
+            code = self.print_error_lines(e, connect=True)
+            self.emit("")
+            return self.sql_failed(code)
+        self.conn.autocommit = self.s["autocommit"]
+        self.defines["_USER"] = kw["user"].upper()
+        self.defines["_CONNECT_IDENTIFIER"] = kw["dsn"]
+        self.defines["_O_VERSION"] = self.conn.version
+        self.refresh_nls()
+        if self.s["serveroutput"]:
+            self.enable_output()
+        return True
+
+    def refresh_nls(self):
+        try:
+            cur = self.conn.cursor()
+            cur.execute("SELECT parameter, value FROM nls_session_parameters WHERE parameter IN "
+                        "('NLS_DATE_FORMAT','NLS_TIMESTAMP_FORMAT','NLS_TIMESTAMP_TZ_FORMAT','NLS_NUMERIC_CHARACTERS')")
+            self.nls = dict(cur.fetchall())
+        except oracledb.Error:
+            self.nls = {}
+
+    def enable_output(self):
+        if self.conn:
+            try:
+                self.conn.cursor().callproc("dbms_output.enable", [None])
+            except oracledb.Error:
+                pass
+
+    def drain_output(self):
+        if not (self.conn and self.s["serveroutput"]):
+            return
+        cur = self.conn.cursor()
+        lines = cur.arrayvar(str, 1000, 32767)
+        n = cur.var(int)
+        while True:
+            n.setvalue(0, 1000)
+            cur.callproc("dbms_output.get_lines", (lines, n))
+            k = n.getvalue()
+            for x in lines.getvalue()[:k]:
+                self.emit(x or "")
+            if k < 1000:
+                break
+
+    # ---------------------------------------------------------- errors
+    def print_error_lines(self, e, connect=False):
+        err = e.args[0] if e.args else None
+        msg = getattr(err, "message", str(e))
+        code = getattr(err, "code", 0) or 0
+        full = getattr(err, "full_code", "") or ""
+        if full.startswith("DPY-"):
+            # thin-mode driver errors: keep an ORA- line where SQL*Plus would have printed one so callers' parsers work
+            low = msg.lower()
+            if "ora-" in low:
+                code = int(re.search(r"ORA-(\d+)", msg, re.I).group(1))
+            elif full in ("DPY-6005", "DPY-4011") and ("refused" in low or "timed out" in low or "no route" in low or "name or service" in low or "nodename" in low):
+                self.emit("ORA-12541: Cannot connect. No listener at the address given.")
+                code = 12541
+            elif full == "DPY-3001":
+                self.emit("ORA-12660: Encryption or crypto-checksumming parameters incompatible "
+                          "(Native Network Encryption needs a full Oracle client; use TLS/TCPS with osql)")
+                code = 12660
+            elif full == "DPY-3010":
+                self.emit("ORA-28040: No matching authentication protocol (osql/python-oracledb thin needs Oracle 12.1 or later)")
+                code = 28040
+            else:
+                code = int(full.split("-")[1]) if full[4:].isdigit() else 1
+        for ln in msg.splitlines():
+            self.emit(ln)
+        return code
+
+    def sql_failed(self, code):
+        """WHENEVER SQLERROR handling. Returns True to continue."""
+        self.last_code = code
+        if self.on_error is None:
+            return True
+        spec, action = self.on_error
+        if self.conn:
+            try:
+                (self.conn.rollback if action == "ROLLBACK" else self.conn.commit)()
+            except oracledb.Error:
+                pass
+        raise ScriptExit(self.exit_code(spec, code))
+
+    def exit_code(self, spec, code=None):
+        spec = (spec or "").upper()
+        code = self.last_code if code is None else code
+        if spec in ("", "SUCCESS"):
+            return 0
+        if spec == "FAILURE":
+            return 1
+        if spec == "WARNING":
+            return 2
+        if spec == "SQL.SQLCODE":
+            return code % 256
+        if spec == "OSCODE":
+            return 1
+        if re.fullmatch(r"-?\d+", spec):
+            return int(spec) % 256
+        if spec in self.defines and re.fullmatch(r"-?\d+", self.defines[spec]):
+            return int(self.defines[spec]) % 256
+        return 1
+
+    # ---------------------------------------------------------- value formatting
+    def fmt_number(self, v):
+        if isinstance(v, float):
+            if v != v or v in (float("inf"), float("-inf")):
+                return {"nan": "Nan", "inf": "Inf", "-inf": "-Inf"}[str(v)]
+            v = decimal.Decimal(repr(v))
+        if isinstance(v, int):
+            return str(v)
+        s = format(v.normalize(), "f") if v == v.to_integral_value() or abs(v.as_tuple().exponent) < 60 else str(v)
+        if "." in s:
+            s = s.rstrip("0").rstrip(".")
+        if s.startswith("0."):
+            s = s[1:]
+        elif s.startswith("-0."):
+            s = "-" + s[2:]
+        if s in ("", "-"):
+            s = "0"
+        nc = self.nls.get("NLS_NUMERIC_CHARACTERS")
+        if nc and nc[0] != ".":
+            s = s.replace(".", nc[0])
+        return s
+
+    def fit_number(self, v, s, w):
+        """SQL*Plus shows a NUMBER that doesn't fit NUMWIDTH rounded, or in scientific notation."""
+        if len(s) <= w or not isinstance(v, (int, float, decimal.Decimal)):
+            return s
+        d = decimal.Decimal(repr(v)) if isinstance(v, float) else decimal.Decimal(v)
+        if "." in s:
+            ip = s.split(".")[0]
+            room = w - len(ip) - 1
+            if room >= 1:
+                r = self.fmt_number(round(d, room))
+                if len(r) <= w:
+                    return r
+        p = w - 6 - (1 if d < 0 else 0)
+        if p < 0:
+            return "#" * w
+        t = f"{d:.{p}E}"
+        return t if len(t) <= w else "#" * w
+
+    def fmt_value(self, v, dbtype, info=None):
+        if v is None:
+            return None
+        if isinstance(v, (bool,)):
+            return "TRUE" if v else "FALSE"
+        if isinstance(v, (int, float, decimal.Decimal)):
+            return self.fmt_number(v)
+        if isinstance(v, datetime.datetime):
+            if dbtype is oracledb.DB_TYPE_DATE:
+                return ora_datetime(v, self.nls.get("NLS_DATE_FORMAT", "DD-MON-RR"))
+            ff = getattr(info, "scale", None) or 6
+            if dbtype in (oracledb.DB_TYPE_TIMESTAMP_TZ,):
+                return ora_datetime(v, self.nls.get("NLS_TIMESTAMP_TZ_FORMAT", "DD-MON-RR HH.MI.SSXFF AM TZR"), ff, tz=v.tzinfo is not None)
+            return ora_datetime(v, self.nls.get("NLS_TIMESTAMP_FORMAT", "DD-MON-RR HH.MI.SSXFF AM"), ff)
+        if isinstance(v, datetime.date):
+            return ora_datetime(datetime.datetime(v.year, v.month, v.day), self.nls.get("NLS_DATE_FORMAT", "DD-MON-RR"))
+        if isinstance(v, datetime.timedelta):
+            sign = "-" if v < datetime.timedelta(0) else "+"
+            v = abs(v)
+            h, r = divmod(v.seconds, 3600)
+            m, s = divmod(r, 60)
+            dp = getattr(info, "precision", None) or 2
+            fp = getattr(info, "scale", None)
+            fp = 6 if fp is None else fp
+            frac = ("." + str(v.microseconds).zfill(6).ljust(fp, "0")[:fp]) if fp else ""
+            return f"{sign}{str(v.days).zfill(dp)} {h:02d}:{m:02d}:{s:02d}{frac}"
+        if type(v).__name__ == "IntervalYM":
+            sign = "-" if v.years < 0 or v.months < 0 else "+"
+            return f"{sign}{str(abs(v.years)).zfill(getattr(info, 'precision', None) or 2)}-{abs(v.months):02d}"
+        if isinstance(v, (bytes, bytearray)):
+            s = v.hex().upper()
+            return s[: self.s["long"] * 2] if dbtype in (oracledb.DB_TYPE_BLOB, oracledb.DB_TYPE_LONG_RAW) else s
+        if isinstance(v, oracledb.LOB):
+            v = v.read()
+            return self.fmt_value(v, dbtype, info)
+        if isinstance(v, oracledb.DbObject):
+            return self.fmt_object(v)
+        if isinstance(v, str):
+            if dbtype is not None and dbtype in LONG_TYPES:
+                return v[: self.s["long"]]
+            return v
+        if isinstance(v, (dict, list)):     # native JSON columns
+            import json
+            return json.dumps(v, default=str)[: self.s["long"]]
+        return str(v)
+
+    def fmt_object(self, o):
+        t = o.type
+        if t.iscollection:
+            items = [self.fmt_object(x) if isinstance(x, oracledb.DbObject) else self._lit(x) for x in o.aslist()]
+        else:
+            items = []
+            for a in t.attributes:
+                x = getattr(o, a.name)
+                items.append(self.fmt_object(x) if isinstance(x, oracledb.DbObject) else self._lit(x))
+        return f"{t.name}({', '.join(items)})"
+
+    def _lit(self, x):
+        if x is None:
+            return "NULL"
+        s = self.fmt_value(x, None)
+        return s if isinstance(x, (int, float, decimal.Decimal)) else f"'{s}'"
+
+    # ---------------------------------------------------------- query output
+    def num_mask(self, v, mask):
+        """COLUMN x FORMAT 999,999.99 for a number."""
+        m = mask.upper().replace("G", ",").replace("D", ".").lstrip("$")
+        dec = len(m.split(".")[1]) if "." in m else 0
+        int_mask = m.split(".")[0]
+        q = decimal.Decimal(repr(v) if isinstance(v, float) else v).quantize(decimal.Decimal(1).scaleb(-dec))
+        s = f"{abs(q):,.{dec}f}" if "," in int_mask else f"{abs(q):.{dec}f}"
+        ip = s.split(".")[0]
+        if ip == "0" and "0" not in int_mask and dec:
+            s = s[1:]
+        if len(ip.replace(",", "")) > len(int_mask.replace(",", "")) and ip != "0":
+            return "#" * (len(mask) + 1)
+        return ("-" if q < 0 else "") + s
+
+    def column_width(self, d, name):
+        col = self.columns.get(name.upper(), {})
+        f = (col.get("format") or "").upper()
+        t = d[1]
+        if f.startswith("A") and f[1:].isdigit():
+            return int(f[1:]), False
+        if f and re.fullmatch(r"[$]?[09,G.DS]+", f):
+            return len(f) + 1, True
+        if t in (oracledb.DB_TYPE_NUMBER, oracledb.DB_TYPE_BINARY_DOUBLE, oracledb.DB_TYPE_BINARY_FLOAT,
+                 oracledb.DB_TYPE_BINARY_INTEGER):
+            return self.s["numwidth"], True
+        if t in (oracledb.DB_TYPE_CLOB, oracledb.DB_TYPE_NCLOB, oracledb.DB_TYPE_LONG, oracledb.DB_TYPE_XMLTYPE, oracledb.DB_TYPE_BLOB):
+            return min(self.s["long"], self.s["longchunksize"]), False
+        if t is oracledb.DB_TYPE_DATE:
+            return len(ora_datetime(datetime.datetime(2000, 12, 28, 23, 59, 59), self.nls.get("NLS_DATE_FORMAT", "DD-MON-RR"))), False
+        if t in (oracledb.DB_TYPE_TIMESTAMP, oracledb.DB_TYPE_TIMESTAMP_LTZ, oracledb.DB_TYPE_TIMESTAMP_TZ):
+            return 32, False
+        if t is oracledb.DB_TYPE_RAW:
+            return (d[3] or 1) * 2, False
+        w = d[2] or d[3] or 30
+        return min(w, max(self.s["linesize"], 1)), False
+
+    def print_rows(self, cur):
+        desc = cur.description
+        names = [d[0] for d in desc]
+        heads = [self.columns.get(n.upper(), {}).get("heading") or
+                 (n + "(" + ", ".join(a.name for a in d.type.attributes) + ")"
+                  if d[1] is oracledb.DB_TYPE_OBJECT and isinstance(getattr(d, "type", None), oracledb.DbObjectType)
+                  and not d.type.iscollection else n) for d, n in zip(desc, names)]
+        types = [d[1] for d in desc]
+        masks = [(self.columns.get(n.upper(), {}).get("format") or "") for n in names]
+        n_rows = 0
+        if self.s["csv"]:
+            dl, quote = self.s["csv_delim"], self.s["csv_quote"]
+            def q(v, t):
+                if v is None:
+                    return ""
+                if t in (oracledb.DB_TYPE_NUMBER, oracledb.DB_TYPE_BINARY_DOUBLE, oracledb.DB_TYPE_BINARY_FLOAT,
+                         oracledb.DB_TYPE_BINARY_INTEGER) or not quote:
+                    return v
+                return '"' + v.replace('"', '""') + '"'
+            if self.s["heading"]:
+                self.emit(dl.join(('"' + h + '"') if quote else h for h in heads))
+            while True:
+                rows = cur.fetchmany()
+                if not rows:
+                    break
+                for r in rows:
+                    self.emit(dl.join(q(self.fmt_value(v, t, d), t) for v, t, d in zip(r, types, desc)))
+                    n_rows += 1
+            return n_rows
+        widths, numeric = [], []
+        for d, n, h in zip(desc, names, heads):
+            w, isnum = self.column_width(d, n)
+            if isnum:
+                w = max(w, len(h))
+            widths.append(w); numeric.append(isnum)
+        sep = self.s["colsep"]
+        page = self.s["pagesize"]
+        per_page = None
+        if page > 0:
+            per_page = max(page - (3 if self.s["heading"] else 1), 1)
+
+        def page_header():
+            self.emit("")
+            if self.s["heading"]:
+                hs, us = [], []
+                for h, w, isnum in zip(heads, widths, numeric):
+                    h = h[:w] if not isnum else h
+                    hs.append(h.rjust(w) if isnum else h.ljust(w)); us.append("-" * w)
+                self.emit(sep.join(hs).rstrip()); self.emit(sep.join(us).rstrip())
+        while True:
+            rows = cur.fetchmany()
+            if not rows:
+                break
+            for r in rows:
+                if per_page and n_rows % per_page == 0:
+                    page_header()
+                cells = []
+                for v, t, w, isnum, mk, d in zip(r, types, widths, numeric, masks, desc):
+                    if isnum and mk and re.fullmatch(r"[$]?[09,G.DS]+", mk.upper()) and isinstance(v, (int, float, decimal.Decimal)):
+                        s = self.num_mask(v, mk)
+                    else:
+                        s = self.fmt_value(v, t, d)
+                        if isnum and s is not None and not mk:
+                            s = self.fit_number(v, s, w)
+                    if s is None:
+                        s = self.s["null"]
+                    if isnum:
+                        cells.append([s.rjust(w)])
+                    else:   # embedded newlines, and COLUMN FORMAT An wrapping, continue at the column's position
+                        explicit = (self.columns.get(d[0].upper(), {}).get("format") or "").upper().startswith("A")
+                        parts = []
+                        for seg in (s[:-1] if s.endswith("\n") else s).split("\n"):   # a final newline adds no line
+                            parts += [seg[k:k + w] for k in range(0, len(seg), w)] if explicit and len(seg) > w else [seg]
+                        cells.append([x.ljust(w) for x in parts] or [""])
+                if all(len(c) == 1 for c in cells):
+                    self.emit(sep.join(c[0] for c in cells).rstrip())   # TRIMOUT ON
+                else:                    # TRIMOUT per line, then RECSEP WRAPPED's blank line after the record
+                    for k in range(max(len(c) for c in cells)):
+                        self.emit(sep.join(c[k] if k < len(c) else " " * w for c, w in zip(cells, widths)).rstrip())
+                    self.emit("")
+                n_rows += 1
+        return n_rows
+
+    # ---------------------------------------------------------- statements
+    def feedback(self, msg):
+        if self.s["feedback"]:
+            self.emit(""); self.emit(msg); self.emit("")
+
+    def ddl_message(self, sql, verb):
+        words = re.sub(r"\s+", " ", re.sub(r"--[^\n]*|/\*.*?\*/", " ", sql, flags=re.S)).strip().upper()
+        words = re.sub(r"^CREATE (OR REPLACE )?((NON)?EDITIONABLE |EDITIONING |FORCE |NO FORCE |SHARDED |DUPLICATED |IMMUTABLE |BLOCKCHAIN )*", "CREATE ", words)
+        rest = words.split(" ", 1)[1] if " " in words else ""
+        for ow in OBJ_WORDS:
+            if rest.startswith(ow + " ") or rest == ow:
+                name = OBJ_NAMES.get(ow, ow.capitalize())
+                return name, f"{name} {FEEDBACK_VERB[verb]}."
+        return None, f"{verb.capitalize()} {FEEDBACK_VERB[verb]}." if verb in FEEDBACK_VERB else "Statement processed."
+
+    def run_sql(self, sql, plsql=False, show_errors_offset=True):
+        if not self.conn:
+            self.sp2("SP2-0640: Not connected")
+            return True
+        text = sql if plsql else sql.rstrip().rstrip(";").rstrip()
+        if not text.strip():
+            return True
+        head = re.sub(r"^(\s|--[^\n]*\n|/\*.*?\*/)*", "", text, flags=re.S)
+        verb = (re.match(r"[A-Za-z]+", head) or re.match(r"", "")).group(0).upper()
+        cur = self.conn.cursor()
+        cur.arraysize = max(self.s["arraysize"], 100)
+        cur.prefetchrows = cur.arraysize + 1
+        try:
+            cur.execute(text)
+        except oracledb.Error as e:
+            err = e.args[0] if e.args else None
+            offset = getattr(err, "offset", 0) or 0
+            line_no = text.count("\n", 0, offset) + 1 if offset else 1
+            if offset and getattr(err, "full_code", "").startswith("ORA-"):
+                lines = text.split("\n")
+                col = offset - (text.rfind("\n", 0, offset) + 1)
+                self.emit(lines[line_no - 1])
+                self.emit(" " * col + "*")
+            if getattr(err, "full_code", "").startswith("ORA-") or getattr(err, "full_code", "").startswith("DPY-4010"):
+                self.emit(f"ERROR at line {line_no}:")
+            code = self.print_error_lines(e)
+            self.emit("")
+            self.emit("")
+            self.drain_output()
+            return self.sql_failed(code)
+        if cur.description:
+            n = self.print_rows(cur)
+            fb = self.s["feedback"]
+            if fb:
+                if n == 0:
+                    self.emit(""); self.emit("no rows selected"); self.emit("")
+                elif n >= fb:
+                    self.emit(""); self.emit(f"{n} row{'s' if n != 1 else ''} selected."); self.emit("")
+                elif self.s["heading"] and self.s["pagesize"] > 0 and not self.s["csv"]:
+                    self.emit("")
+        else:
+            rc = cur.rowcount
+            obj, msg = None, None
+            if plsql and verb in ("BEGIN", "DECLARE", "CALL") or head.startswith("<<"):
+                msg = "PL/SQL procedure successfully completed."
+            elif verb == "INSERT":
+                msg = f"{rc} row{'s' if rc != 1 else ''} created."
+            elif verb == "UPDATE":
+                msg = f"{rc} row{'s' if rc != 1 else ''} updated."
+            elif verb == "DELETE":
+                msg = f"{rc} row{'s' if rc != 1 else ''} deleted."
+            elif verb == "MERGE":
+                msg = f"{rc} row{'s' if rc != 1 else ''} merged."
+            elif verb == "COMMIT":
+                msg = "Commit complete."
+            elif verb == "ROLLBACK":
+                msg = "Rollback complete."
+            elif verb == "SAVEPOINT":
+                msg = "Savepoint created."
+            elif verb in ("GRANT", "REVOKE"):
+                msg = f"{verb.capitalize()} succeeded."
+            elif verb == "SET":
+                msg = "Transaction set." if head.upper().startswith("SET TRANSACTION") else "Role set."
+            elif verb == "LOCK":
+                msg = "Table(s) Locked."
+            elif verb == "CALL":
+                msg = "Call completed."
+            elif verb == "EXPLAIN":
+                msg = "Explained."
+            elif verb in FEEDBACK_VERB:
+                obj, msg = self.ddl_message(head, verb)
+            else:
+                msg = "Statement processed."
+            if cur.warning and verb == "CREATE":
+                self.emit(""); self.emit(f"Warning: {obj or 'Object'} created with compilation errors."); self.emit("")
+            else:
+                self.feedback(msg)
+            if verb == "ALTER" and re.match(r"ALTER\s+SESSION\s+SET\s+(NLS_|CONTAINER|TIME_ZONE)", head, re.I):
+                self.refresh_nls()
+        self.drain_output()
+        return True
+
+    # ---------------------------------------------------------- SQL*Plus commands
+    def cmd_set(self, args):
+        toks = re.findall(r'"[^"]*"|\'[^\']*\'|\S+', args)
+        i = 0
+        on = lambda v: v.upper() in ("ON", "TRUE", "YES")
+        while i < len(toks):
+            k = toks[i].upper(); v = toks[i + 1] if i + 1 < len(toks) else ""
+            uq = v[1:-1] if len(v) >= 2 and v[0] in "'\"" and v[-1] == v[0] else v
+            i += 2
+            if k in ("HEADING", "HEA"):
+                self.s["heading"] = on(v)
+            elif k in ("FEEDBACK", "FEED"):
+                self.s["feedback"] = 1 if v.upper() == "ON" else 0 if v.upper() == "OFF" else int(v) if v.isdigit() else 6
+            elif k in ("PAGESIZE", "PAGES"):
+                self.s["pagesize"] = int(v)
+            elif k in ("LINESIZE", "LIN", "LINES"):
+                self.s["linesize"] = int(v)
+            elif k == "LONG":
+                self.s["long"] = int(v)
+            elif k in ("LONGCHUNKSIZE", "LONGC"):
+                self.s["longchunksize"] = int(v)
+            elif k == "COLSEP":
+                self.s["colsep"] = uq
+            elif k == "NULL":
+                self.s["null"] = uq
+            elif k in ("NUMWIDTH", "NUM"):
+                self.s["numwidth"] = int(v)
+            elif k in ("DEFINE", "DEF"):
+                self.s["define"] = "&" if v.upper() == "ON" else "" if v.upper() == "OFF" else uq[:1]
+            elif k in ("VERIFY", "VER"):
+                self.s["verify"] = on(v)
+            elif k in ("ECHO",):
+                self.s["echo"] = on(v)
+            elif k in ("TERMOUT", "TERM"):
+                self.s["termout"] = on(v)
+            elif k in ("ARRAYSIZE", "ARRAY"):
+                self.s["arraysize"] = int(v)
+            elif k in ("SQLBLANKLINES", "SQLBL"):
+                self.s["sqlblanklines"] = on(v)
+            elif k in ("CONCAT", "CON"):
+                self.s["concat"] = "." if v.upper() == "ON" else "" if v.upper() == "OFF" else uq[:1]
+            elif k in ("ESCAPE", "ESC"):
+                self.s["escape"] = "\\" if v.upper() == "ON" else None if v.upper() == "OFF" else uq[:1]
+            elif k in ("AUTOCOMMIT", "AUTO"):
+                self.s["autocommit"] = on(v) or v.isdigit()
+                if self.conn:
+                    self.conn.autocommit = self.s["autocommit"]
+            elif k in ("SERVEROUTPUT", "SERVEROUT"):
+                self.s["serveroutput"] = on(v)
+                if on(v):
+                    self.enable_output()
+                    # SIZE n / FORMAT WRAPPED|WORD_WRAPPED|TRUNCATED
+                    while i < len(toks) and toks[i].upper() in ("SIZE", "FORMAT", "FOR"):
+                        i += 2
+                elif self.conn:
+                    try:
+                        self.conn.cursor().callproc("dbms_output.disable")
+                    except oracledb.Error:
+                        pass
+            elif k in ("MARKUP", "MARK"):
+                # MARKUP CSV ON [DELIMITER c] [QUOTE ON|OFF] | MARKUP HTML ... (not supported: treated as off)
+                if v.upper() == "CSV":
+                    self.s["csv"] = on(toks[i]) if i < len(toks) else False
+                    i += 1
+                    while i < len(toks) and toks[i].upper() in ("DELIMITER", "DELIM", "QUOTE"):
+                        if toks[i].upper() == "QUOTE":
+                            self.s["csv_quote"] = on(toks[i + 1])
+                        else:
+                            d = toks[i + 1]
+                            self.s["csv_delim"] = d[1:-1] if d[0] in "'\"" else d
+                        i += 2
+                else:
+                    while i < len(toks) and toks[i].upper() not in ("CSV",):
+                        i += 1
+            elif k in ("TRANSACTION",):
+                return self.run_sql("SET " + args)
+            else:
+                pass   # TRIMSPOOL TRIMOUT TAB WRAP TIMING SHOWMODE LONGCHUNKSIZE SQLPROMPT ... accepted, no effect here
+        return True
+
+    def cmd_whenever(self, args):
+        t = args.split()
+        if not t:
+            return True
+        if t[0].upper() == "OSERROR":
+            return True
+        if t[0].upper() != "SQLERROR":
+            self.sp2(f'SP2-0024: Nothing to change.'); return True
+        if len(t) > 1 and t[1].upper() in ("EXIT", "QUIT"):
+            spec, action = "FAILURE", "COMMIT"
+            for x in t[2:]:
+                if x.upper() in ("COMMIT", "ROLLBACK"):
+                    action = x.upper()
+                else:
+                    spec = x
+            self.on_error = (spec, action)
+        else:
+            self.on_error = None
+        return True
+
+    def cmd_define(self, args):
+        a = args.strip()
+        if not a:
+            for k, v in self.defines.items():
+                self.emit(f'DEFINE {k:<15} = "{v}" (CHAR)')
+            return True
+        m = re.match(r"([A-Za-z0-9_$#]+)\s*=\s*(.*)$", a, re.S)
+        if m:
+            v = m.group(2).strip()
+            if len(v) >= 2 and v[0] in "'\"" and v[-1] == v[0]:
+                v = v[1:-1]
+            self.defines[m.group(1).upper()] = v
+        else:
+            k = a.split()[0].upper()
+            if k in self.defines:
+                self.emit(f'DEFINE {k:<15} = "{self.defines[k]}" (CHAR)')
+            else:
+                self.sp2(f"SP2-0135: symbol {a.split()[0].lower()} is UNDEFINED")
+        return True
+
+    def cmd_column(self, args):
+        t = re.findall(r'"[^"]*"|\'[^\']*\'|\S+', args)
+        if not t:
+            return True
+        name = t[0].strip('"').upper()
+        col = self.columns.setdefault(name, {})
+        i = 1
+        while i < len(t):
+            k = t[i].upper()
+            if k in ("FORMAT", "FOR", "FORMA") and i + 1 < len(t):
+                col["format"] = t[i + 1].strip("'\""); i += 2
+            elif k in ("HEADING", "HEA", "HEAD") and i + 1 < len(t):
+                col["heading"] = t[i + 1][1:-1] if t[i + 1][0] in "'\"" else t[i + 1]; i += 2
+            elif k == "CLEAR":
+                self.columns.pop(name, None); i += 1
+            elif k in ("NEW_VALUE", "NEW_V", "OLD_VALUE", "JUSTIFY", "JUS", "ALIAS", "LIKE"):
+                i += 2
+            else:
+                i += 1
+        return True
+
+    def cmd_spool(self, args):
+        t = args.split()
+        if not t:
+            return True
+        if self.spool:
+            self.spool.close(); self.spool = None
+        if t[0].upper() in ("OFF", "OUT"):
+            return True
+        f = t[0] if "." in os.path.basename(t[0]) else t[0] + ".lst"
+        self.spool = open(f, "a" if len(t) > 1 and t[1].upper() in ("APP", "APPEND") else "w")
+        return True
+
+    def cmd_start(self, args, nested_dir=None):
+        t = re.findall(r'"[^"]*"|\'[^\']*\'|\S+', args)
+        if not t:
+            self.sp2("SP2-1506: START, @ or @@ command has no arguments"); return True
+        f = t[0].strip('"')
+        if nested_dir and not os.path.isabs(f):
+            f = os.path.join(nested_dir, f)
+        if not os.path.splitext(f)[1]:
+            f += ".sql"
+        try:
+            text = open(f, encoding="utf-8", errors="replace").read()
+        except OSError:
+            self.sp2(f'SP2-0310: unable to open file "{t[0]}"'); return True
+        saved = self.args
+        self.args = [x.strip("'\"") for x in t[1:]]
+        self.depth += 1
+        try:
+            self.run_script(text.splitlines(), os.path.dirname(os.path.abspath(f)))
+        finally:
+            self.depth -= 1
+            self.args = saved
+        return True
+
+    def cmd_exit(self, args):
+        t = args.split()
+        action = "COMMIT"
+        spec = "SUCCESS"
+        for x in t:
+            if x.upper().rstrip(";") in ("COMMIT", "ROLLBACK"):
+                action = x.upper().rstrip(";")
+            else:
+                spec = x.rstrip(";")
+        if self.conn:
+            try:
+                (self.conn.rollback if action == "ROLLBACK" else self.conn.commit)()
+            except oracledb.Error:
+                pass
+        raise ScriptExit(self.exit_code(spec))
+
+    COMMANDS = [  # (full name, minimum abbreviation)
+        ("SET", "SET"), ("SHOW", "SHO"), ("DEFINE", "DEF"), ("UNDEFINE", "UNDEF"), ("PROMPT", "PRO"),
+        ("WHENEVER", "WHENEVER"), ("CONNECT", "CONN"), ("DISCONNECT", "DISC"), ("EXIT", "EXIT"), ("QUIT", "QUIT"),
+        ("SPOOL", "SPO"), ("COLUMN", "COL"), ("EXECUTE", "EXEC"), ("START", "STA"), ("REMARK", "REM"),
+        ("CLEAR", "CL"), ("TTITLE", "TTI"), ("BTITLE", "BTI"), ("BREAK", "BRE"), ("COMPUTE", "COMP"),
+        ("VARIABLE", "VAR"), ("PRINT", "PRI"), ("HOST", "HO"), ("PAUSE", "PAU"), ("ACCEPT", "ACC"),
+        ("SHUTDOWN", "SHUTDOWN"), ("STARTUP", "STARTUP"), ("DESCRIBE", "DESC"), ("PASSWORD", "PASSW"),
+        ("REPHEADER", "REPH"), ("REPFOOTER", "REPF"), ("TIMING", "TIMI"), ("STORE", "STORE"), ("RECOVER", "RECOVER"),
+        ("SAVE", "SAV"), ("GET", "GET"), ("EDIT", "ED"), ("LIST", "L"), ("RUN", "R"), ("APPEND", "A"),
+        ("ARCHIVE", "ARCHIVE"), ("ATTRIBUTE", "ATTRIBUTE"), ("COPY", "COPY"), ("HISTORY", "HIST"), ("XQUERY", "XQUERY"),
+    ]
+
+    def command_name(self, word):
+        w = word.upper()
+        if w.startswith("@"):
+            return "@"
+        for full, abbr in self.COMMANDS:
+            if len(w) >= len(abbr) and full.startswith(w):
+                return full
+        return None
+
+    def run_command(self, name, args, line, here):
+        if name == "@":
+            nested = here if line.lstrip().startswith("@@") else None
+            return self.cmd_start(re.sub(r"^\s*@@?", "", line), nested)
+        if name == "START":
+            return self.cmd_start(args)
+        if name == "SET":
+            return self.cmd_set(args)
+        if name == "DEFINE":
+            return self.cmd_define(args)
+        if name == "UNDEFINE":
+            for k in args.split():
+                self.defines.pop(k.upper(), None)
+            return True
+        if name == "PROMPT":
+            self.emit(args); return True
+        if name == "WHENEVER":
+            return self.cmd_whenever(args)
+        if name == "CONNECT":
+            return self.connect(args)
+        if name == "DISCONNECT":
+            if self.conn:
+                self.conn.commit(); self.conn.close(); self.conn = None
+            return True
+        if name in ("EXIT", "QUIT"):
+            return self.cmd_exit(args)
+        if name == "SPOOL":
+            return self.cmd_spool(args)
+        if name == "COLUMN":
+            return self.cmd_column(args)
+        if name == "CLEAR":
+            if args.strip().upper().startswith("COL"):
+                self.columns = {}
+            return True
+        if name == "EXECUTE":
+            body = args.strip().rstrip(";").rstrip()
+            return self.run_sql(f"BEGIN {body}; END;", plsql=True)
+        if name == "SHOW":
+            what = args.strip().upper()
+            if what in ("USER",):
+                self.emit(f'USER is "{self.defines.get("_USER", "")}"')
+            elif what.startswith("ERR") and self.conn:
+                self.run_sql("SELECT line||'/'||position||' '||text AS errors FROM user_errors ORDER BY sequence")
+            return True
+        if name in ("REMARK", "TTITLE", "BTITLE", "BREAK", "COMPUTE", "PAUSE", "REPHEADER", "REPFOOTER", "TIMING",
+                    "HISTORY", "ATTRIBUTE"):
+            return True
+        if name in ("SHUTDOWN", "STARTUP", "RECOVER", "ARCHIVE"):
+            self.sp2(f"SP2-0734: {name} needs a full Oracle client (python-oracledb thin mode can't start or stop a database)")
+            return self.sql_failed(1)
+        self.sp2(f'SP2-0734: unknown command beginning "{line.strip()[:10]}..." - rest of line ignored.')
+        return True
+
+    # ---------------------------------------------------------- the script loop
+    def verify(self, old, new):
+        if not self.s["verify"]:
+            return
+        ol, nl = old.split("\n"), new.split("\n")
+        for i, (a, b) in enumerate(zip(ol, nl), 1):
+            if a != b:
+                self.emit(f"old{i:4d}: {a}")
+                self.emit(f"new{i:4d}: {b}")
+
+    def run_script(self, lines, here):
+        buf, raw, mode = [], [], None          # mode: None | "sql" | "plsql"
+        in_comment = False
+        i = 0
+
+        def execute(stmt_lines, raw_lines, plsql):
+            text = "\n".join(stmt_lines)
+            self.buffer = (text, plsql)
+            if self.s["verify"] and raw_lines != stmt_lines:
+                self.verify("\n".join(raw_lines), text)
+            return self.run_sql(text, plsql=plsql)
+
+        while i < len(lines):
+            line = lines[i].rstrip("\r")
+            i += 1
+            if mode is None:
+                s = line.strip()
+                if in_comment:
+                    if "*/" in s:
+                        in_comment = False
+                    continue
+                if not s:
+                    continue
+                if s.startswith("--") or re.match(r"^REM(ARK)?(\s|$)", s, re.I):
+                    continue
+                if s.startswith("/*"):
+                    if "*/" not in s[2:]:
+                        in_comment = True
+                    elif s.endswith("*/"):
+                        continue
+                    else:
+                        pass
+                    if in_comment or s.endswith("*/"):
+                        continue
+                if s == "/":
+                    if self.buffer:
+                        self.run_sql(self.buffer[0], plsql=self.buffer[1])
+                    else:
+                        self.sp2("SP2-0103: Nothing in SQL buffer to run.")
+                    continue
+                first = re.match(r"(@@?|\S+)", s).group(1)
+                name = self.command_name(first.rstrip(";"))
+                # SQL keywords that clash with command abbreviations
+                if name and first.upper() in ("SET",) and re.match(r"^SET\s+(TRANSACTION|ROLE|CONSTRAINTS?)\b", s, re.I):
+                    name = None
+                if name == "DESCRIBE":
+                    name = None if re.match(r"^DESC\w*\s*$", s, re.I) else name
+                if name:
+                    full = line
+                    while full.rstrip().endswith("-") and name not in ("PROMPT", "REMARK") and i < len(lines):
+                        full = full.rstrip()[:-1] + " " + lines[i]; i += 1
+                    sub, _ = self.substitute(full) if name not in ("REMARK",) else (full, False)
+                    m = re.match(r"\s*(@@?|\S+)\s?(.*)$", sub, re.S)
+                    args = m.group(2) if m else ""
+                    if name == "DESCRIBE":
+                        self.describe(args); continue
+                    if name not in ("PROMPT", "EXECUTE"):
+                        args = args.rstrip().rstrip(";") if name not in ("DEFINE",) else args.rstrip()
+                    self.run_command(name, args, sub, here)
+                    continue
+                mode = "plsql" if PLSQL_START.match(line) else "sql"
+                buf, raw = [], []
+            # inside a statement
+            s = line.strip()
+            if mode == "plsql":
+                if s == "/":
+                    execute(buf, raw, True); buf, raw, mode = [], [], None
+                    continue
+                if s == ".":
+                    self.buffer = ("\n".join(buf), True); buf, raw, mode = [], [], None
+                    continue
+                sub, _ = self.substitute(line)
+                raw.append(line); buf.append(sub)
+                continue
+            # SQL
+            if s == "/":
+                execute(buf, raw, False); buf, raw, mode = [], [], None
+                continue
+            if s == "." or (not s and not self.s["sqlblanklines"]):
+                if buf:
+                    self.buffer = ("\n".join(buf), False)
+                buf, raw, mode = [], [], None
+                continue
+            sub, _ = self.substitute(line)
+            raw.append(line); buf.append(sub)
+            if PLSQL_START.match("\n".join(buf)):
+                mode = "plsql"
+                continue
+            if ends_statement(buf):
+                txt = "\n".join(buf)
+                rtxt = "\n".join(raw)
+                execute([txt[:txt.rfind(";")]], [rtxt[:rtxt.rfind(";")]], False)   # without the ; (as SQL*Plus buffers it)
+                buf, raw, mode = [], [], None
+        if buf and mode:
+            self.buffer = ("\n".join(buf), mode == "plsql")   # SQL*Plus leaves an unterminated statement unexecuted
+
+    def describe(self, args):
+        obj = args.strip().rstrip(";")
+        if not self.conn:
+            self.sp2("SP2-0640: Not connected"); return
+        own, _, nm = obj.upper().rpartition(".")
+        q = ("SELECT column_name, CASE WHEN nullable = 'N' THEN 'NOT NULL' END, data_type || CASE "
+             "WHEN data_type IN ('VARCHAR2','NVARCHAR2','CHAR','NCHAR','RAW') THEN '(' || char_length || ')' "
+             "WHEN data_type = 'NUMBER' AND data_precision IS NOT NULL THEN '(' || data_precision || CASE WHEN data_scale > 0 THEN ',' || data_scale END || ')' END "
+             "FROM all_tab_columns WHERE table_name = :t AND owner = NVL(:o, USER) ORDER BY column_id")
+        cur = self.conn.cursor()
+        cur.execute(q, t=nm, o=own or None)
+        rows = cur.fetchall()
+        if not rows:
+            self.emit("ERROR:"); self.emit(f"ORA-04043: Object {obj} does not exist."); return
+        self.emit(f"{'Name':<32}{'Null?':<9}Type"); self.emit(f"{'-' * 31} {'-' * 8} {'-' * 28}")
+        for c, n, t in rows:
+            self.emit(f"{c:<32}{(n or ''):<9}{t}")
+
+
+def ends_statement(buf):
+    """True when the statement's last significant character is ';' outside quotes and comments (SQL*Plus's rule)."""
+    txt = "\n".join(buf)
+    i, n, q, last = 0, len(txt), None, ""
+    while i < n:
+        c, nx = txt[i], txt[i + 1:i + 2]
+        if q == "\n":                       # -- comment
+            if c == "\n":
+                q = None
+            i += 1; continue
+        if q == "*/":
+            if c == "*" and nx == "/":
+                q = None; i += 2; continue
+            i += 1; continue
+        if q == "'":
+            if c == "'":
+                if nx == "'":
+                    i += 2; continue
+                q, last = None, "'"
+            i += 1; continue
+        if q == '"':
+            if c == '"':
+                q, last = None, '"'
+            i += 1; continue
+        if q:                                # q'X...X' literal: q holds the closing X
+            if c == q and nx == "'":
+                q, last = None, "'"; i += 2; continue
+            i += 1; continue
+        if c in "qQ" and nx == "'" and i + 2 < n and not (i and (txt[i - 1].isalnum() or txt[i - 1] in "_$#")):
+            q = {"[": "]", "(": ")", "{": "}", "<": ">"}.get(txt[i + 2], txt[i + 2]); last = "'"; i += 3; continue
+        if c in "'\"":
+            q, last = c, c; i += 1; continue
+        if c == "-" and nx == "-":
+            q = "\n"; i += 2; continue
+        if c == "/" and nx == "*":
+            q = "*/"; i += 2; continue
+        if not c.isspace():
+            last = c
+        i += 1
+    return q in (None, "\n") and last == ";"
+
+
+def main(argv):
+    out = sys.stdout
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+    except AttributeError:
+        pass
+    args = list(argv)
+    if any(a in ("--version", "-V", "-v") for a in args):
+        print(f"osql {VERSION} (SQL*Plus-compatible subset) on python-oracledb {oracledb.__version__} thin mode, Python {sys.version.split()[0]}")
+        return 0
+    if any(a in ("-h", "--help", "-H", "-help") for a in args):
+        print(__doc__.strip()); return 0
+    pos = []
+    for a in args:
+        if a.upper() in ("-S", "-SILENT", "-L", "-LOGON", "-NOLOGINTIME", "-F", "-FAST", "-C", "-R", "-M") or a.upper().startswith("-COMPATIBILITY"):
+            continue
+        pos.append(a)
+    o = OSql(out)
+    script = None
+    # [connect] [@file [args]]
+    if pos and pos[0].startswith("@"):
+        script, sargs = pos[0], pos[1:]
+        logon = None
+    else:
+        logon = None
+        if pos:
+            logon = pos.pop(0)
+            if pos and pos[0].lower() == "as" and len(pos) > 1:
+                logon += " as " + pos[1]; pos = pos[2:]
+        script, sargs = (pos[0], pos[1:]) if pos and pos[0].startswith("@") else (None, [])
+    code = 0
+    try:
+        if logon and logon.lower() != "/nolog":
+            o.connect(logon)
+            if not o.conn:
+                raise ScriptExit(1)      # -L: no retry prompt, exit like SQL*Plus
+        if script:
+            o.cmd_start(script[1:] + "".join(" " + x for x in sargs))
+        else:
+            o.run_script(sys.stdin.read().splitlines(), os.getcwd())
+        if o.conn:
+            o.conn.commit()
+    except ScriptExit as e:
+        code = e.code
+    except KeyboardInterrupt:
+        code = 130
+    finally:
+        try:
+            out.flush()
+        except Exception:
+            pass
+        if o.spool:
+            o.spool.close()
+        if o.conn:
+            try:
+                o.conn.close()
+            except oracledb.Error:
+                pass
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

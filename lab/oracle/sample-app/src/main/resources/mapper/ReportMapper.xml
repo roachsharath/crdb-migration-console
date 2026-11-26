@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.acme.shop.mapper.ReportMapper">
+  <select id="dailySales" resultType="map">
+    SELECT TRUNC(order_date) AS day, region, SUM(amount) AS total, COUNT(*) AS n
+    FROM orders
+    WHERE order_date BETWEEN DATE '2025-06-01' AND DATE '2025-06-30'
+    GROUP BY TRUNC(order_date), region
+    ORDER BY 1, 2
+  </select>
+  <select id="customerLifetimeValue" resultType="map">
+    SELECT customer_id, full_name, lifetime_value FROM v_customer_orders
+    WHERE customer_id &lt;= #{maxId} ORDER BY customer_id
+  </select>
+  <select id="itemsPerOrderBucket" resultType="map">
+    SELECT CASE WHEN cnt &lt; 2 THEN 'small' WHEN cnt &lt; 4 THEN 'medium' ELSE 'large' END AS bucket, COUNT(*) AS orders
+    FROM (SELECT order_id, COUNT(*) AS cnt FROM order_items GROUP BY order_id) GROUP BY CASE WHEN cnt &lt; 2 THEN 'small' WHEN cnt &lt; 4 THEN 'medium' ELSE 'large' END
+    ORDER BY 1
+  </select>
+  <insert id="audit">
+    INSERT INTO audit_log (logged_at, actor, action, detail) VALUES (SYSTIMESTAMP, #{actor}, #{action}, #{detail})
+  </insert>
+  <select id="vipOrderStats" resultType="map">
+    SELECT c.is_vip, COUNT(o.order_id) AS orders, ROUND(AVG(o.amount), 2) AS avg_amount
+    FROM customers c JOIN orders o ON o.customer_id = c.customer_id GROUP BY c.is_vip ORDER BY c.is_vip
+  </select>
+</mapper>

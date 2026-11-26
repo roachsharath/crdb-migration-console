@@ -1,0 +1,11 @@
+spring:
+  datasource:
+    url: jdbc:oracle:thin:@//shop-db.acme.internal:1521/SHOPPDB
+    username: shop_app
+    driver-class-name: oracle.jdbc.OracleDriver
+    hikari:
+      maximumPoolSize: 80
+      connectionTimeout: 30000
+  jpa:
+    properties:
+      hibernate.dialect: org.hibernate.dialect.Oracle12cDialect

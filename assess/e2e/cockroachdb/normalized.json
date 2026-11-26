@@ -1,0 +1,833 @@
+{
+ "engine": "cockroachdb",
+ "version": "CockroachDB CCL v26.2.5 (aarch64-apple-darwin21.2, built 2026/07/28 19:18:29, go1.25.5)",
+ "database": "molt_crdb_test",
+ "collected_at": "2026-10-22T18:19:11+00:00",
+ "flavor": "crdb-selfhosted",
+ "C01_object_inventory": {
+  "summary": {
+   "tables": 7,
+   "total_size_bytes": 3045812,
+   "range_count": 11,
+   "tables_with_ttl": 1,
+   "total_rows": 0
+  },
+  "tables": [
+   {
+    "schema": "public",
+    "name": "customers",
+    "rows": 0,
+    "size_bytes": 276892,
+    "lob_bytes": 0,
+    "max_lob_bytes": 0,
+    "has_pk": true,
+    "unique_not_null_index": false,
+    "pk_columns": [
+     {
+      "name": "id",
+      "type": "int8",
+      "position": 1,
+      "is_sequential": false,
+      "key_kind": "unique_rowid",
+      "sharded": false
+     }
+    ],
+    "columns": [
+     {
+      "name": "mood",
+      "type": "public.mood",
+      "udt_kind": "udt",
+      "category": "user_defined_type"
+     }
+    ],
+    "indexes": [
+     {
+      "name": "__primary__",
+      "type": "btree",
+      "primary": true,
+      "leading_type": "int8"
+     },
+     {
+      "name": "customers_doc_idx",
+      "type": "inverted",
+      "primary": false,
+      "partial": false,
+      "sharded": false,
+      "visible": true,
+      "unused": true
+     },
+     {
+      "name": "customers_created_at_idx",
+      "type": "btree",
+      "primary": false,
+      "unused": true
+     }
+    ],
+    "fks": [],
+    "checks": [
+     {
+      "uses_function": false
+     }
+    ],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false,
+    "multi_region": false,
+    "ttl": false,
+    "ranges": 1,
+    "largest_range_bytes": 276892
+   },
+   {
+    "schema": "public",
+    "name": "events",
+    "rows": 0,
+    "size_bytes": 276892,
+    "lob_bytes": 0,
+    "max_lob_bytes": 0,
+    "has_pk": true,
+    "unique_not_null_index": false,
+    "pk_columns": [
+     {
+      "name": "ts",
+      "type": "timestamptz",
+      "position": 1,
+      "is_sequential": true,
+      "key_kind": "temporal",
+      "sharded": false
+     }
+    ],
+    "columns": [],
+    "indexes": [
+     {
+      "name": "__primary__",
+      "type": "btree",
+      "primary": true,
+      "leading_type": "timestamp"
+     }
+    ],
+    "fks": [],
+    "checks": [
+     {
+      "uses_function": false
+     }
+    ],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false,
+    "multi_region": false,
+    "ttl": false,
+    "ranges": 1,
+    "largest_range_bytes": 276892
+   },
+   {
+    "schema": "public",
+    "name": "events_sharded",
+    "rows": 0,
+    "size_bytes": 276892,
+    "lob_bytes": 0,
+    "max_lob_bytes": 0,
+    "has_pk": true,
+    "unique_not_null_index": false,
+    "pk_columns": [
+     {
+      "name": "crdb_internal_ts_shard_8",
+      "type": "int8",
+      "position": 1,
+      "is_sequential": false,
+      "key_kind": "shard_column",
+      "sharded": false
+     },
+     {
+      "name": "ts",
+      "type": "timestamptz",
+      "position": 2,
+      "is_sequential": true,
+      "key_kind": "temporal",
+      "sharded": false
+     }
+    ],
+    "columns": [],
+    "indexes": [
+     {
+      "name": "__primary__",
+      "type": "btree",
+      "primary": true,
+      "leading_type": "int8"
+     },
+     {
+      "name": "events_sharded_pkey",
+      "type": "btree",
+      "primary": false,
+      "partial": false,
+      "sharded": true,
+      "visible": true
+     }
+    ],
+    "fks": [],
+    "checks": [
+     {
+      "uses_function": false
+     },
+     {
+      "uses_function": false
+     },
+     {
+      "uses_function": false
+     }
+    ],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false,
+    "multi_region": false,
+    "ttl": false,
+    "ranges": 1,
+    "largest_range_bytes": 276892
+   },
+   {
+    "schema": "public",
+    "name": "ident",
+    "rows": 0,
+    "size_bytes": 276892,
+    "lob_bytes": 0,
+    "max_lob_bytes": 0,
+    "has_pk": true,
+    "unique_not_null_index": false,
+    "pk_columns": [
+     {
+      "name": "id",
+      "type": "int8",
+      "position": 1,
+      "is_sequential": true,
+      "key_kind": "identity",
+      "sharded": false
+     }
+    ],
+    "columns": [],
+    "indexes": [
+     {
+      "name": "__primary__",
+      "type": "btree",
+      "primary": true,
+      "leading_type": "int8"
+     }
+    ],
+    "fks": [],
+    "checks": [
+     {
+      "uses_function": false
+     }
+    ],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false,
+    "multi_region": false,
+    "ttl": false,
+    "ranges": 1,
+    "largest_range_bytes": 276892
+   },
+   {
+    "schema": "public",
+    "name": "log",
+    "rows": 0,
+    "size_bytes": 276892,
+    "lob_bytes": 0,
+    "max_lob_bytes": 0,
+    "has_pk": false,
+    "unique_not_null_index": false,
+    "pk_columns": [
+     {
+      "name": "rowid",
+      "type": "int8",
+      "position": 1,
+      "is_sequential": false,
+      "key_kind": "unique_rowid",
+      "sharded": false
+     }
+    ],
+    "columns": [],
+    "indexes": [
+     {
+      "name": "__primary__",
+      "type": "btree",
+      "primary": true,
+      "leading_type": "int8"
+     }
+    ],
+    "fks": [],
+    "checks": [
+     {
+      "uses_function": false
+     }
+    ],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false,
+    "multi_region": false,
+    "ttl": false,
+    "ranges": 1,
+    "largest_range_bytes": 276892
+   },
+   {
+    "schema": "public",
+    "name": "orders",
+    "rows": 0,
+    "size_bytes": 276892,
+    "lob_bytes": 0,
+    "max_lob_bytes": 0,
+    "has_pk": true,
+    "unique_not_null_index": false,
+    "pk_columns": [
+     {
+      "name": "order_id",
+      "type": "int8",
+      "position": 1,
+      "is_sequential": true,
+      "key_kind": "sequence",
+      "sharded": false
+     }
+    ],
+    "columns": [],
+    "indexes": [
+     {
+      "name": "__primary__",
+      "type": "btree",
+      "primary": true,
+      "leading_type": "int8"
+     }
+    ],
+    "fks": [
+     {
+      "name": "orders_customer_id_fkey",
+      "to": "public.customers",
+      "cross_schema": false,
+      "cross_database": false,
+      "deferrable": false,
+      "on_delete": "CASCADE",
+      "not_trusted": false
+     }
+    ],
+    "checks": [
+     {
+      "uses_function": false
+     },
+     {
+      "uses_function": false
+     },
+     {
+      "uses_function": false
+     },
+     {
+      "uses_function": false
+     }
+    ],
+    "triggers": 1,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false,
+    "multi_region": false,
+    "ttl": true,
+    "ranges": 1,
+    "largest_range_bytes": 276892
+   },
+   {
+    "schema": "public",
+    "name": "uuids",
+    "rows": 0,
+    "size_bytes": 276892,
+    "lob_bytes": 0,
+    "max_lob_bytes": 0,
+    "has_pk": true,
+    "unique_not_null_index": false,
+    "pk_columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "position": 1,
+      "is_sequential": false,
+      "key_kind": "uuid",
+      "sharded": false
+     }
+    ],
+    "columns": [],
+    "indexes": [
+     {
+      "name": "__primary__",
+      "type": "btree",
+      "primary": true,
+      "leading_type": "uuid"
+     },
+     {
+      "name": "uuids_v_idx",
+      "type": "btree",
+      "primary": false,
+      "partial": true,
+      "sharded": false,
+      "visible": true,
+      "unused": true
+     }
+    ],
+    "fks": [],
+    "checks": [
+     {
+      "uses_function": false
+     }
+    ],
+    "triggers": 0,
+    "rules": 0,
+    "partitioned": false,
+    "partition_type": "",
+    "inherits": false,
+    "has_children": false,
+    "unlogged": false,
+    "rls": false,
+    "deferrable_fks": 0,
+    "exclusion_constraints": 0,
+    "foreign_table": false,
+    "multi_region": false,
+    "ttl": false,
+    "ranges": 1,
+    "largest_range_bytes": 276892
+   }
+  ]
+ },
+ "C04_type_histogram": {
+  "int8": 7,
+  "string": 6,
+  "timestamp": 5,
+  "jsonb": 3,
+  "decimal": 2,
+  "array": 1,
+  "user_defined_type": 1,
+  "uuid": 1
+ },
+ "C05_collation_identifiers": {
+  "default_collation": "C",
+  "mixed_case_identifiers": 1,
+  "collated_columns": 1
+ },
+ "C06_sequences_identity": {
+  "sequences": [
+   {
+    "name": "public.ident_id_seq",
+    "owned_by": "public.ident.id",
+    "cache_size": null,
+    "per_node_cache": false
+   },
+   {
+    "name": "public.order_seq",
+    "owned_by": "public.orders.order_id",
+    "cache_size": 20,
+    "per_node_cache": true
+   }
+  ],
+  "identity_columns": 1
+ },
+ "C07_routines": {
+  "items": [
+   {
+    "name": "public.add",
+    "kind": "function",
+    "language": "sql",
+    "lines": 10,
+    "has_commit": false,
+    "score": null,
+    "dynamic_sql": false
+   },
+   {
+    "name": "public.touch",
+    "kind": "function",
+    "language": "plpgsql",
+    "lines": 13,
+    "has_commit": false,
+    "score": null,
+    "dynamic_sql": false
+   },
+   {
+    "name": "public.batch",
+    "kind": "procedure",
+    "language": "plpgsql",
+    "lines": 8,
+    "has_commit": false,
+    "score": null,
+    "dynamic_sql": false
+   }
+  ],
+  "scheduler_jobs": 0
+ },
+ "C08_storage_structures": {
+  "materialized_views": 1,
+  "synonyms": 0,
+  "dblinks": 0,
+  "multi_region_databases": 0,
+  "zone_configs": 2,
+  "ttl_tables": 1
+ },
+ "C10_privileges_roles": {
+  "roles": [
+   "app_rw"
+  ],
+  "column_level_grants": 0,
+  "admin_members": [
+   "root"
+  ]
+ },
+ "C11_workload": {
+  "default_isolation": "serializable",
+  "peak_connections": 1,
+  "lock_wait_events_per_min": 0.0,
+  "contended_tables": [
+   {
+    "events": 36,
+    "object": "public.orders"
+   }
+  ],
+  "top_sql": [
+   {
+    "text": "INSERT INTO orders(customer_id, amount) SELECT c.id, g FROM customers AS c, ROWS FROM (generate_series(_, _)) AS g",
+    "calls": 1,
+    "mean_ms": 413.213,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE STATISTICS s2 FROM orders",
+    "calls": 1,
+    "mean_ms": 171.538,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE STATISTICS s1 FROM customers",
+    "calls": 1,
+    "mean_ms": 162.311,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "SELECT count(*) FROM orders WHERE amount > _",
+    "calls": 1,
+    "mean_ms": 40.208,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "INSERT INTO customers(email, name) SELECT (_ || g) || _, _ || g FROM ROWS FROM (generate_series(_, _)) AS g",
+    "calls": 1,
+    "mean_ms": 22.685,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "SET database = molt_crdb_test",
+    "calls": 1,
+    "mean_ms": 22.463,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "GRANT SELECT, INSERT ON TABLE orders TO app_rw",
+    "calls": 1,
+    "mean_ms": 16.357,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE TABLE ident (id INT8 NOT NULL PRIMARY KEY GENERATED ALWAYS AS IDENTITY, n INT8)",
+    "calls": 1,
+    "mean_ms": 14.926,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE USER IF NOT EXISTS app_rw",
+    "calls": 1,
+    "mean_ms": 11.367,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "SELECT claim_session_id FROM system.jobs WHERE id = _",
+    "calls": 4,
+    "mean_ms": 2.846,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy')",
+    "calls": 1,
+    "mean_ms": 10.904,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE SEQUENCE order_seq PER NODE CACHE 0",
+    "calls": 1,
+    "mean_ms": 9.774,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE TABLE orders (order_id INT8 PRIMARY KEY DEFAULT nextval(_), customer_id INT8 REFERENCES customers (id) ON DELETE CASCADE, placed_at TIMESTAMPTZ NOT NULL DEFAULT now(), amount DECIMAL(12,2) CHECK (amount > _), INDEX (customer_id) STORING (amount)) WITH ('ttl_expire_after' = _)",
+    "calls": 1,
+    "mean_ms": 9.424,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE VIEW v_orders AS SELECT o.order_id, c.name FROM orders AS o JOIN customers AS c ON c.id = o.customer_id",
+    "calls": 1,
+    "mean_ms": 8.866,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE TRIGGER trg_touch BEFORE UPDATE ON orders FOR EACH ROW EXECUTE FUNCTION touch()",
+    "calls": 1,
+    "mean_ms": 8.917,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE TABLE customers (id SERIAL8 PRIMARY KEY, email STRING UNIQUE, name STRING, \"DisplayName\" STRING COLLATE en_US, tags STRING[], doc JSONB, mood mood, created_at TIMESTAMPTZ DEFAULT now(), INVERTED INDEX (doc), INDEX (created_at))",
+    "calls": 1,
+    "mean_ms": 7.922,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "SELECT count(*) FROM log",
+    "calls": 1,
+    "mean_ms": 7.352,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE PROCEDURE batch()\n\tLANGUAGE plpgsql\n\tAS $$_$$",
+    "calls": 1,
+    "mean_ms": 7.181,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE FUNCTION add(a INT8, b INT8)\n\tRETURNS INT8\n\tIMMUTABLE\n\tLANGUAGE SQL\n\tAS $$_$$",
+    "calls": 1,
+    "mean_ms": 7.056,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE MATERIALIZED VIEW mv_totals AS SELECT customer_id, sum(amount) AS total FROM orders GROUP BY _ WITH DATA",
+    "calls": 1,
+    "mean_ms": 5.859,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "INSERT INTO system.job_info(job_id, info_key, written, value) VALUES (_, _, now(), _)",
+    "calls": 22,
+    "mean_ms": 0.265,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE TABLE log (msg STRING, at TIMESTAMPTZ)",
+    "calls": 1,
+    "mean_ms": 5.616,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE FUNCTION touch()\n\tRETURNS TRIGGER\n\tLANGUAGE plpgsql\n\tAS $$_$$",
+    "calls": 1,
+    "mean_ms": 5.498,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE TABLE events_sharded (ts TIMESTAMPTZ PRIMARY KEY USING HASH WITH ('bucket_count' = _), payload JSONB)",
+    "calls": 1,
+    "mean_ms": 5.046,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "CREATE TABLE uuids (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), v STRING, INDEX (v) WHERE v != _)",
+    "calls": 1,
+    "mean_ms": 5.012,
+    "source": "top_by_total_time"
+   },
+   {
+    "text": "SET allow_unsafe_internals = _",
+    "calls": 16,
+    "mean_ms": 0.178,
+    "source": "top_by_calls"
+   },
+   {
+    "text": "SET application_name = _",
+    "calls": 16,
+    "mean_ms": 0.068,
+    "source": "top_by_calls"
+   },
+   {
+    "text": "INSERT INTO system.jobs(id, created, status, claim_session_id, claim_instance_id, job_type, owner, description) VALUES (_, __more__), (__more__)",
+    "calls": 4,
+    "mean_ms": 0.761,
+    "source": "top_by_calls"
+   },
+   {
+    "text": "SELECT username FROM system.users",
+    "calls": 1,
+    "mean_ms": 0.444,
+    "source": "top_by_calls"
+   },
+   {
+    "text": "SELECT _",
+    "calls": 1,
+    "mean_ms": 0.174,
+    "source": "top_by_calls"
+   },
+   {
+    "text": "CREATE TABLE events (ts TIMESTAMPTZ PRIMARY KEY, payload JSONB)",
+    "calls": 1,
+    "mean_ms": 4.073,
+    "source": "top_by_calls"
+   },
+   {
+    "text": "SHOW allow_unsafe_internals",
+    "calls": 1,
+    "mean_ms": 0.124,
+    "source": "top_by_calls"
+   },
+   {
+    "text": "ALTER TABLE events CONFIGURE ZONE USING \"gc.ttlseconds\" = _",
+    "calls": 1,
+    "mean_ms": 1.985,
+    "source": "top_by_calls"
+   },
+   {
+    "text": "SELECT current_database()",
+    "calls": 1,
+    "mean_ms": 0.388,
+    "source": "top_by_calls"
+   },
+   {
+    "text": "SELECT * FROM customers WHERE name = _",
+    "calls": 1,
+    "mean_ms": 0.986,
+    "source": "top_by_calls"
+   },
+   {
+    "text": "INSERT INTO system.scheduled_jobs(schedule_name, owner, schedule_details, schedule_expr, next_run, executor_type, execution_args) VALUES (_, __more__) RETURNING schedule_id",
+    "calls": 1,
+    "mean_ms": 0.718,
+    "source": "top_by_calls"
+   }
+  ],
+  "full_scan_statements": 5,
+  "feature_usage": {
+   "as_of_system_time_calls": 0,
+   "changefeed_or_export_calls": 0,
+   "ddl_calls": 17,
+   "savepoint_calls": 0,
+   "select_for_update_calls": 0,
+   "sequence_calls": 1,
+   "upsert_calls": 0
+  },
+  "statements_available": true
+ },
+ "C12_cdc_prerequisites": {
+  "rangefeed_enabled": false,
+  "changefeed_count": 0,
+  "last_full_backup": null,
+  "protected_timestamp_records": 0,
+  "paths": {
+   "backup_restore": "Any tier that accepts self-managed backups; target must be same or next major version",
+   "changefeed_to_target": "Any tier; CREATE CHANGEFEED with a webhook/Kafka sink consumed by MOLT Replicator or custom applier",
+   "export_import": "Any tier; offline; loses sequences, TTL, zone configs, users",
+   "logical_data_replication": "Self-hosted v24.3+, tables without sequences/triggers/UDF dependencies; needs kv.rangefeed.enabled",
+   "physical_cluster_replication": "Self-hosted (virtualized) or Cloud Advanced to Advanced; needs kv.rangefeed.enabled"
+  }
+ },
+ "C13_long_txn_ddl": {
+  "oldest_open_txn_s": 0.0,
+  "ddl_per_day": 1.29,
+  "schema_changes_in_progress": 0
+ },
+ "C14_extensions_features": {
+  "extensions": [],
+  "features": {},
+  "license_type": "none/free",
+  "tier_checks": {
+   "changefeeds": 0,
+   "custom_zone_configs": 2,
+   "multi_region": false,
+   "non_default_cluster_settings": 1,
+   "note": "Assess phase compares these against the chosen target tier (self-hosted, Advanced, Standard, Basic)",
+   "partitioned_tables": 0,
+   "row_level_ttl_tables": 1,
+   "vector_indexes": 0
+  },
+  "non_default_cluster_settings": 1,
+  "user_defined_types": [
+   {
+    "kind": "enum",
+    "n": 1
+   }
+  ]
+ },
+ "C15_network_target": {
+  "source_reachable": true,
+  "source_version": "26.2",
+  "flavor": "crdb-selfhosted",
+  "source_nodes": 1,
+  "source_localities": [
+   {
+    "locality": "",
+    "nodes": 1
+   }
+  ],
+  "cluster_regions": [],
+  "target_tier": "standard",
+  "target_vcpus": 24,
+  "target_regions": 1,
+  "needs_replication": true,
+  "downtime_tolerance_min": 30,
+  "rollback_required": true,
+  "bucket_available": true,
+  "private_connectivity_required": false,
+  "tables_online_during_load": false,
+  "molt_host_memory_gb": 16,
+  "transfer_path": "",
+  "exclude_tables": [
+   "legacy.remote_prices"
+  ]
+ },
+ "_normalize_notes": [
+  "cockroachdb: unique_rowid() primary keys are reported as key_kind=unique_rowid, not as sequential hotspots",
+  "cockroachdb: change_bytes_per_hour and p99_txn_duration_s not collected; sessions = current, not peak",
+  "dropped 3 non-table relation(s) referenced by other sections (views/mviews): public.ident_id_seq, public.mv_totals, public.order_seq"
+ ]
+}

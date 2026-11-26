@@ -1,0 +1,443 @@
+# Migration Blueprint: machine-readable skeleton.
+# Twin of BLUEPRINT-TEMPLATE.md. Read and written by the `migrate` skill at every phase gate.
+# Secrets are env var names only. Never embed row data.
+blueprint_version: 1
+
+metadata:
+  blueprint_id: BP-<customer>-<source>-<yyyymmdd>
+  customer: ""
+  owner_ea: ""
+  customer_lead: ""
+  created: ""
+  last_updated: ""
+  last_updated_by: ""
+  current_phase: 0
+
+summary:
+  source:
+    engine: postgresql | mysql | oracle | sqlserver | cockroachdb
+    version: ""
+    hosting: on-prem | vm | rds | aurora | cloud-sql | azure-db | oci | cockroach-cloud | other
+  target:
+    kind: self-hosted | advanced | standard | basic
+    provider: ""
+    regions: []
+    crdb_version: ""
+  scope:
+    schemas: 0
+    tables: 0
+    size_gb: 0
+  approach: classic-bulk | phased-bulk | delta | phased-delta-failback
+  complexity: A | B | C
+  effort_days:
+    ea: 0
+    customer: 0
+  risk_level: low | medium | high
+  go_live_target: ""
+  risks:
+    - risk: ""
+      likelihood: low | medium | high
+      impact: low | medium | high
+      mitigation: ""
+      owner: ""
+
+intake:
+  I01: { answer: "", unknown_until: "", owner: "" }
+  I02: { answer: "", unknown_until: "", owner: "" }
+  I03: { answer: "", unknown_until: "", owner: "" }
+  I04: { answer: "", unknown_until: "", owner: "" }
+  I05: { answer: "", unknown_until: "", owner: "" }
+  I06: { answer: "", unknown_until: "", owner: "" }
+  I07: { answer: "", unknown_until: "", owner: "" }
+  I08: { answer: "", unknown_until: "", owner: "" }
+  I09: { answer: "", unknown_until: "", owner: "" }
+  I10: { answer: "", unknown_until: "", owner: "" }
+  I11: { answer: "", unknown_until: "", owner: "" }
+  I12: { answer: "", unknown_until: "", owner: "" }
+  I13: { answer: "", unknown_until: "", owner: "" }
+  I14: { answer: "", unknown_until: "", owner: "" }
+  I15: { answer: "", unknown_until: "", owner: "" }
+
+collector_summary:
+  method: collector-script | questionnaire
+  collector_version: ""
+  run_date: ""
+  raw_report_path: ""
+  sections:
+    C01_object_inventory: { headline: "", withheld: false, detail: "" }
+    C02_tables_without_pk: { headline: "", withheld: false, detail: "" }
+    C03_pk_types: { headline: "", withheld: false, detail: "" }
+    C04_type_histogram: { headline: "", withheld: false, detail: "" }
+    C05_collation: { headline: "", withheld: false, detail: "" }
+    C06_sequences: { headline: "", withheld: false, detail: "" }
+    C07_routines: { headline: "", withheld: false, detail: "" }
+    C08_partitioning_special: { headline: "", withheld: false, detail: "" }
+    C09_constraints_indexes: { headline: "", withheld: false, detail: "" }
+    C10_privileges: { headline: "", withheld: false, detail: "" }
+    C11_workload: { headline: "", withheld: false, detail: "" }
+    C12_cdc_prereqs: { headline: "", withheld: false, detail: "" }
+    C13_open_txn_ddl: { headline: "", withheld: false, detail: "" }
+    C14_features_extensions: { headline: "", withheld: false, detail: "" }
+    C15_network_target: { headline: "", withheld: false, detail: "" }
+
+assessment:
+  tables:
+    - name: schema.table
+      rows: 0
+      size_mb: 0
+      verdict: molt-ready | fix-then-molt | manual | skip
+      rule_ids: []
+      reasons: []
+      fix: ""
+      wave: 1
+  verdict_counts: { molt_ready: 0, fix_then_molt: 0, manual: 0, skip: 0 }
+  incompatibilities:
+    - id: 1
+      object: ""
+      finding: ""
+      rule_id: ""
+      fix: ""
+      effort: low | medium | high
+      phase_applied: convert | finalize | app
+  routines:
+    - name: ""
+      type: function | procedure | package | trigger | job | rule
+      lines: 0
+      called_by_app: true
+      class: A | B | C
+      disposition: convert | rewrite-in-app | drop
+  hotspots:
+    - object: ""
+      pattern: sequential-pk | timestamp-leading-index | counter-row | hot-key
+      evidence: ""
+      remedy: uuid | unique_rowid | hash-sharded-index | batching
+  workload:
+    peak_tps: 0
+    statements_over_1s: 0
+    lock_waits_per_day: 0
+    deadlocks_per_day: 0
+    wal_or_redo_mb_per_hour_peak: 0
+    advisory_locks: false
+    xa_or_2pc: false
+    listen_notify: false
+  sizing:                     # mm size / assess/sizing.py; full math in sizing/sizing.json
+    nodes: 0
+    vcpu_per_node: 0
+    storage_gb_per_node: 0
+    ram_gib_per_node: 0
+    disk_gib_per_node: 0
+    iops_per_node: 0
+    regions: []
+    pooler: false
+    cloud_tier: ""
+    confidence: ""            # High (AWR peaks) | Medium (7+ days of uptime) | Low
+    est_load_minutes: 0
+    tier_notes: ""
+    source: ""
+  recommended_approach: classic-bulk | phased-bulk | delta | phased-delta-failback
+  approach_rationale: ""
+  customer_acceptance: { by: "", date: "" }
+
+decisions:
+  D1_downtime_tolerance:
+    options: [zero, minutes, hours, window]
+    chosen: ""
+    rationale: ""
+    decided_by: ""
+    date: ""
+  D2_transfer_path:
+    options: [molt-fetch, molt-fetch-replicator, backup-restore, pcr, ldr, export-import, aws-dms, striim-qlik, custom-etl, hybrid]
+    chosen: ""
+    rationale: ""
+    decided_by: ""
+    date: ""
+  D3_granularity:
+    options: [big-bang, table-waves, by-domain, strangler-fig]
+    chosen: ""
+    rationale: ""
+    decided_by: ""
+    date: ""
+  D4_schema_transform_mode:
+    options: [automatic, manual, hybrid, app-layer]
+    chosen: ""
+    rationale: ""
+    decided_by: ""
+    date: ""
+  D5_rollback:
+    options: [none, restore-from-backup, failback-replication, dual-write]
+    chosen: ""
+    rationale: ""
+    decided_by: ""
+    date: ""
+  D6_validation_depth:
+    options: [counts, counts-checksums, molt-verify-full, molt-verify-plus-smoke]
+    chosen: ""
+    rationale: ""
+    decided_by: ""
+    date: ""
+  D7_cutover_mechanism:
+    options: [dns, connection-string, load-balancer, feature-flag, proxy]
+    chosen: ""
+    rationale: ""
+    decided_by: ""
+    date: ""
+  derived:
+    isolation_level: serializable | read-committed
+    retry_handling: driver | app | none
+    ddl_freeze_from: ""
+    waves:
+      - name: wave-1
+        tables: []
+
+schema:
+  converted_ddl_path: ""
+  conversion_tool: cloud-console-sct | molt-convert | continuum-assistant | manual
+  conversion_date: ""
+  scratch_apply: { cluster: "", date: "", clean: false }
+  edit_log:
+    - id: 1
+      object: ""
+      source_definition: ""
+      target_definition: ""
+      rule_id: ""
+      made_by: ""
+  type_map:
+    - source_type: ""
+      target_type: ""
+      notes: ""
+  transformations:
+    - column: schema.table.column
+      rule: ""
+      implemented_in: fetch-transformations-json | replicator-userscript | sql-post-step
+  finalize_list:
+    - order: 1
+      item: secondary-indexes
+      statement_or_script: ""
+      applied: false
+      verified: false
+    - order: 2
+      item: foreign-keys
+      statement_or_script: ""
+      applied: false
+      verified: false
+    - order: 3
+      item: check-constraints
+      statement_or_script: ""
+      applied: false
+      verified: false
+    - order: 4
+      item: sequences-setval
+      statement_or_script: ""
+      applied: false
+      verified: false
+    - order: 5
+      item: hash-sharded-indexes
+      statement_or_script: ""
+      applied: false
+      verified: false
+    - order: 6
+      item: ttl-zone-configs-multiregion
+      statement_or_script: ""
+      applied: false
+      verified: false
+    - order: 7
+      item: statistics
+      statement_or_script: ""
+      applied: false
+      verified: false
+    - order: 8
+      item: grants-roles
+      statement_or_script: ""
+      applied: false
+      verified: false
+    - order: 9
+      item: views-matviews-udfs-triggers
+      statement_or_script: ""
+      applied: false
+      verified: false
+
+execution_config:
+  prepare:
+    target: { kind: "", cluster: "", url_env: TARGET_URL, version: "" }
+    staging: { kind: s3 | gcs | azure | local-file-server | none, bucket: "", credentials_env: "" }
+    source: { url_env: SOURCE_URL, read_only_user: "" }
+    network: { molt_host: "", source_reachable: false, bucket_reachable: false }
+  load:
+    tool: molt-fetch | aws-dms | backup-restore | export-import | striim
+    molt_fetch:
+      mode: import-into | copy-from | direct-copy
+      table_handling: none | truncate-if-exists | drop-on-target-and-recreate
+      table_filter: ""
+      schema_filter: ""
+      waves: []
+      transformations_file: ""
+      parallelism: { export_concurrency: 4, table_concurrency: 4, flush_size_bytes: 268435456 }
+      continuation: true
+      log_dir: ""
+    backup_restore: { backup_uri: "", revision_history: false, restore_options: [] }
+    aws_dms:
+      replication_instance: ""
+      source_endpoint: ""
+      target_endpoint: ""
+      task_type: full-load | full-load-and-cdc
+      premigration_assessment: disabled
+  replicate:
+    enabled: false
+    tool: molt-replicator | aws-dms-cdc | changefeed | pcr | ldr
+    molt_replicator:
+      mode: pglogical | mylogical | oraclelogminer
+      slot_name: ""
+      publication: ""
+      default_gtid_set: ""
+      scn: ""
+      userscript: ""
+      lag_threshold_seconds: 10
+      metrics_addr: ":30005"
+    ddl_freeze: { from: "", enforced_by: "" }
+    failback: { enabled: false, sink_url_env: "", changefeed_options: [] }
+  finalize:
+    script: ""
+    sequence_gap: 1000
+  verify:
+    tool: molt-verify | fingerprint | checksum-script
+    molt_verify: { table_filter: "", concurrency: 4, continuous: false, live: false }
+    fingerprint: { as_of_system_time: "-10s" }
+    shadow_queries: ""
+    accepted_exceptions: []
+  cutover:
+    mechanism: dns | connection-string | load-balancer | feature-flag | proxy
+    window_start: ""
+    window_end: ""
+    steps_owner: ""
+    rollback_trigger: ""
+    rollback_owner: ""
+
+status:
+  # status: not-started | in-progress | blocked | waiting-approval | done
+  - phase: 0
+    name: intake
+    gate: all 15 answered or owned
+    owner: ""
+    started: ""
+    finished: ""
+    status: not-started
+    evidence: ""
+  - phase: 1
+    name: collect
+    gate: script ran clean or questionnaire complete
+    owner: ""
+    started: ""
+    finished: ""
+    status: not-started
+    evidence: ""
+  - phase: 2
+    name: assess
+    gate: customer accepts verdicts
+    owner: ""
+    started: ""
+    finished: ""
+    status: not-started
+    evidence: ""
+  - phase: 3
+    name: design
+    gate: D1-D7 signed by customer and EA
+    owner: ""
+    started: ""
+    finished: ""
+    status: not-started
+    evidence: ""
+  - phase: 4
+    name: convert
+    gate: DDL applies clean to scratch cluster
+    owner: ""
+    started: ""
+    finished: ""
+    status: not-started
+    evidence: ""
+  - phase: 5
+    name: prepare
+    gate: connectivity test passes source, bucket, target
+    owner: ""
+    started: ""
+    finished: ""
+    status: not-started
+    evidence: ""
+  - phase: 6
+    name: load
+    gate: all waves loaded, row counts match
+    owner: ""
+    started: ""
+    finished: ""
+    status: not-started
+    evidence: ""
+  - phase: 7
+    name: replicate
+    gate: lag under threshold for N minutes
+    owner: ""
+    started: ""
+    finished: ""
+    status: not-started
+    evidence: ""
+  - phase: 8
+    name: finalize
+    gate: finalize list applied, verify still green
+    owner: ""
+    started: ""
+    finished: ""
+    status: not-started
+    evidence: ""
+  - phase: 9
+    name: verify
+    gate: zero mismatches or accepted exceptions
+    owner: ""
+    started: ""
+    finished: ""
+    status: not-started
+    evidence: ""
+  - phase: 10
+    name: cutover
+    gate: app healthy on CockroachDB
+    owner: ""
+    started: ""
+    finished: ""
+    status: not-started
+    evidence: ""
+  - phase: 11
+    name: retire
+    gate: bake complete, failback stopped, source decommissioned
+    owner: ""
+    started: ""
+    finished: ""
+    status: not-started
+    evidence: ""
+
+cutover:
+  pre_window:
+    - { step: ddl-freeze-in-force, owner: "", done: false }
+    - { step: final-verify-green, owner: "", done: false }
+    - { step: shadow-queries-within-budget, owner: "", done: false }
+    - { step: app-config-staged, owner: "", done: false }
+    - { step: rollback-rehearsed, owner: "", done: false }
+    - { step: go-no-go-scheduled, owner: "", done: false }
+  window:
+    - { step: stop-app-writes, action: "", expected_minutes: 0, owner: "", rollback_point: true }
+    - { step: confirm-lag-zero-or-final-delta, action: "", expected_minutes: 0, owner: "", rollback_point: true }
+    - { step: verify-hot-tables, action: "", expected_minutes: 0, owner: "", rollback_point: true }
+    - { step: sequence-setval, action: "", expected_minutes: 0, owner: "", rollback_point: true }
+    - { step: start-failback-replication, action: "", expected_minutes: 0, owner: "", rollback_point: true }
+    - { step: switch-traffic, action: "", expected_minutes: 0, owner: "", rollback_point: false }
+    - { step: smoke-test, action: "", expected_minutes: 0, owner: "", rollback_point: false }
+  rollback: { trigger: "", decision_maker: "", max_decision_minutes: 0 }
+  post_window_checks: [1h, 24h, 7d]
+
+post_migration:
+  cutover_date: ""
+  actual_downtime_minutes: 0
+  rows_migrated: 0
+  rows_verified: 0
+  issues: []
+  performance_before_after: []
+  rules_feedback: []
+  collector_feedback: []
+  customer_feedback: ""
+  source_decommission_date: ""

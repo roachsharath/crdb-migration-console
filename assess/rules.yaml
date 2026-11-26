@@ -1,0 +1,1688 @@
+# Assessment rules. Regenerated from rules.json; keep the two in sync.
+# Each rule: id, engine, section, field, scope, condition, severity, verdict, topic, fix, effort_min, doc.
+version: 1
+collector_sections:
+  C01: object_inventory
+  C02: primary_keys
+  C03: key_types_hotspots
+  C04: type_histogram
+  C05: collation_identifiers
+  C06: sequences_identity
+  C07: routines
+  C08: storage_structures
+  C09: constraints_indexes
+  C10: privileges_roles
+  C11: workload
+  C12: cdc_prerequisites
+  C13: long_txn_ddl
+  C14: extensions_features
+  C15: network_target
+rules:
+- id: R-ALL-001
+  engine:
+  - ALL
+  section: C01
+  field: summary.total_size_bytes
+  scope: migration
+  condition: get(d,'C01_object_inventory.summary.total_size_bytes',0) > 2*1024**4
+  severity: warn
+  verdict: migration
+  topic: sizing / phasing
+  fix: Above 2 TB plan a Phased Bulk Load or Delta Migration by table wave; single IMPORT windows get long.
+  effort_min: 240
+  doc: https://docs.cockroachlabs.com/docs/molt/migration-overview
+- id: R-ALL-002
+  engine:
+  - ALL
+  section: C01
+  field: tables[].size_bytes
+  scope: table
+  condition: get(t,'size_bytes',0) > 500*1024**3
+  severity: warn
+  verdict: table
+  topic: large table load
+  fix: Load with IMPORT INTO via bucket, raise --export-concurrency, enable --use-stats-based-sharding (PG), consider --filter-path to split by range.
+  effort_min: 60
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-fetch
+- id: R-ALL-003
+  engine:
+  - ALL
+  section: C01
+  field: tables[].lob_bytes
+  scope: table
+  condition: get(t,'lob_bytes',0) > 0 and get(t,'max_lob_bytes',0) > 1024**2
+  severity: warn
+  verdict: table
+  topic: large values / LOBs
+  fix: Values over 1 MB hurt KV performance. Move blobs to object storage and keep a pointer, or split into a side table.
+  effort_min: 120
+  doc: https://docs.cockroachlabs.com/docs/stable/bytes
+- id: R-ALL-004
+  engine:
+  - ALL
+  section: C01
+  field: tables[].rows
+  scope: table
+  condition: get(t,'rows',0) == 0
+  severity: info
+  verdict: table
+  topic: scope
+  fix: Empty table. Confirm whether it should be migrated or skipped.
+  effort_min: 0
+  doc: ''
+- id: R-ALL-005
+  engine:
+  - ALL
+  section: C01
+  field: summary.tables
+  scope: migration
+  condition: get(d,'C01_object_inventory.summary.tables',0) > 500
+  severity: warn
+  verdict: migration
+  topic: schema conversion tooling limit
+  fix: Cloud Schema Conversion Tool caps DDL uploads at 4 MB. Split the dump per schema or use `molt convert` CLI per file.
+  effort_min: 120
+  doc: https://docs.cockroachlabs.com/docs/cockroachcloud/migrations-page
+- id: R-ALL-010
+  engine:
+  - ALL
+  section: C02
+  field: tables[].has_pk
+  scope: table
+  condition: not get(t,'has_pk',False) and not get(t,'unique_not_null_index',False)
+  severity: fix
+  verdict: table
+  topic: primary key required
+  fix: MOLT Fetch shards by PK and Replicator needs one. Add a natural PK or a UUID column before migration; last resort `--skip-pk-check` (single batch, slow, no replication).
+  effort_min: 30
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-fetch
+- id: R-ALL-011
+  engine:
+  - ALL
+  section: C02
+  field: tables[].has_pk
+  scope: table
+  condition: not get(t,'has_pk',False) and get(t,'unique_not_null_index',False)
+  severity: fix
+  verdict: table
+  topic: primary key required
+  fix: Promote the unique NOT NULL index to the PRIMARY KEY in the converted DDL.
+  effort_min: 10
+  doc: https://docs.cockroachlabs.com/docs/molt/migration-strategy
+- id: R-ALL-012
+  engine:
+  - ALL
+  section: C02
+  field: tables[].pk_columns
+  scope: table
+  condition: len(get(t,'pk_columns',[])) > 4
+  severity: info
+  verdict: table
+  topic: wide composite PK
+  fix: Works, but every secondary index carries the full PK. Consider a surrogate key if secondary indexes are many.
+  effort_min: 15
+  doc: https://docs.cockroachlabs.com/docs/stable/primary-key
+- id: R-ALL-020
+  engine:
+  - ALL
+  section: C03
+  field: tables[].pk_columns[].is_sequential
+  scope: table
+  condition: any(c.get('is_sequential') for c in get(t,'pk_columns',[])) and get(t,'write_rate_rps',0) >= 50
+  severity: fix
+  verdict: table
+  topic: sequential-key hotspot
+  fix: High-write table with a sequential leading PK will hotspot one range. Switch to UUID / gen_random_uuid(), unique_rowid(), or a hash-sharded PK. Keep old id as a secondary column if the app needs it.
+  effort_min: 45
+  doc: https://docs.cockroachlabs.com/docs/stable/hash-sharded-indexes
+- id: R-ALL-021
+  engine:
+  - ALL
+  section: C03
+  field: tables[].pk_columns[].is_sequential
+  scope: table
+  condition: any(c.get('is_sequential') for c in get(t,'pk_columns',[])) and get(t,'write_rate_rps',0) < 50
+  severity: warn
+  verdict: table
+  topic: sequential key (low write rate)
+  fix: Acceptable at this write rate. Still remove the sequence dependency (Fetch does not migrate sequences); consider unique_rowid() default.
+  effort_min: 15
+  doc: https://docs.cockroachlabs.com/docs/molt/migration-strategy
+- id: R-ALL-022
+  engine:
+  - ALL
+  section: C03
+  field: tables[].indexes[].leading_type
+  scope: table
+  condition: any(idx_leading_type(i) in ('timestamp','timestamptz','datetime','date') for i in get(t,'indexes',[])) and get(t,'write_rate_rps',0) >= 50
+  severity: warn
+  verdict: table
+  topic: timestamp-leading index hotspot
+  fix: Append-only writes pile onto the last range. Use a hash-sharded secondary index (USING HASH) or prefix with a low-cardinality column.
+  effort_min: 20
+  doc: https://docs.cockroachlabs.com/docs/stable/hash-sharded-indexes
+- id: R-ALL-025
+  engine:
+  - ALL
+  section: C03
+  field: tables[].indexes[].leading_type
+  scope: table
+  condition: any(idx_leading_type(i) in ('timestamp','timestamptz','datetime','date') for i in get(t,'indexes',[])) and get(t,'write_rate_rps',0) < 50
+  severity: info
+  verdict: table
+  topic: timestamp-leading index (low or unknown write rate)
+  fix: A timestamp-led index writes to one range end. Fine at this write rate; if the rate is unknown (collector had no stats window) confirm in intake and consider a hash-sharded index only when inserts exceed ~50/s.
+  effort_min: 0
+  doc: https://docs.cockroachlabs.com/docs/stable/hash-sharded-indexes
+- id: R-ALL-023
+  engine:
+  - ALL
+  section: C03
+  field: tables[].rows, tables[].write_rate_rps
+  scope: table
+  condition: get(t,'rows',0) <= 100 and get(t,'write_rate_rps',0) >= 20
+  severity: warn
+  verdict: table
+  topic: single-row / counter contention
+  fix: Small hot table (counters, config rows) serialises writes. Move counters to per-shard rows summed on read, or to the app cache; expect retry errors otherwise.
+  effort_min: 60
+  doc: https://docs.cockroachlabs.com/docs/stable/performance-best-practices-overview
+- id: R-ALL-024
+  engine:
+  - ALL
+  section: C03
+  field: tables[].pk_columns[].type
+  scope: table
+  condition: any(str(c.get('type','')).lower() in ('int4','integer','int','serial','serial4','number(10)','int32') for c in get(t,'pk_columns',[])) and get(t,'rows',0) > 1_000_000_000
+  severity: warn
+  verdict: table
+  topic: INT4 key range
+  fix: Row count near INT4 range. CockroachDB INT is INT8; map to INT8 explicitly in the type-map.
+  effort_min: 10
+  doc: https://docs.cockroachlabs.com/docs/stable/int
+- id: R-ALL-030
+  engine:
+  - ALL
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['xml','xmltype'])
+  severity: fix
+  verdict: table
+  topic: XML unsupported
+  fix: Store as STRING or BYTES; no XML functions in CockroachDB. Rewrite xpath usage in the app.
+  effort_min: 60
+  doc: https://docs.cockroachlabs.com/docs/stable/sql-feature-support
+- id: R-ALL-031
+  engine:
+  - ALL
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['geometry','geography','sdo_geometry','st_geometry'])
+  severity: fix
+  verdict: table
+  topic: spatial via MOLT
+  fix: CockroachDB supports GEOMETRY/GEOGRAPHY but MOLT Fetch and Verify do not move or compare them. Export as WKT/EWKB to a STRING/BYTES column, load, then convert with ST_GeomFromEWKB in Finalize.
+  effort_min: 90
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-fetch
+- id: R-ALL-032
+  engine:
+  - ALL
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_exact_type(t, ['money','smallmoney'])
+  severity: fix
+  verdict: table
+  topic: MONEY type
+  fix: 'Map to DECIMAL(19,4). Add to --type-map-file. NOTE (MOLT v1.4.1): column exclusion does not work for this type; read from a source-side staging view that casts the column (see recipes/postgres.md Phase 6 pre-step).'
+  effort_min: 10
+  doc: https://docs.cockroachlabs.com/docs/stable/decimal
+- id: R-ALL-033
+  engine:
+  - ALL
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_exact_type(t, ['float4','real','binary_float'])
+  severity: info
+  verdict: table
+  topic: float precision
+  fix: FLOAT4 maps to FLOAT4 (REAL). Confirm precision expectations; overflow returns +Inf in CockroachDB instead of an error.
+  effort_min: 5
+  doc: https://docs.cockroachlabs.com/docs/stable/postgresql-compatibility
+- id: R-ALL-034
+  engine:
+  - ALL
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['timestamp(0)','timestamp(3)','datetime2','datetime(3)','timestamp(3) with time zone'])
+  severity: info
+  verdict: table
+  topic: timestamp precision
+  fix: CockroachDB stores microseconds; specify TIMESTAMP(p) in DDL if the app compares rounded values. Verify may report mismatches on precision.
+  effort_min: 5
+  doc: https://docs.cockroachlabs.com/docs/stable/timestamp
+- id: R-ALL-035
+  engine:
+  - ALL
+  section: C04
+  field: tables[].columns[].generated
+  scope: table
+  condition: any(c.get('generated') for c in get(t,'columns',[]))
+  severity: fix
+  verdict: table
+  topic: computed columns via Fetch
+  fix: Fetch cannot write to computed columns. Add a column_exclusion_opts entry with add_computed_def=true in --transformations-file, or drop and re-add the column in Finalize.
+  effort_min: 20
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-fetch
+- id: R-ALL-036
+  engine:
+  - ALL
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_exact_type(t, ['json'])
+  severity: info
+  verdict: table
+  topic: JSON becomes JSONB
+  fix: JSON maps to JSONB (key order and whitespace not preserved, duplicate keys collapsed). Verify may flag textual mismatch; compare semantically.
+  effort_min: 5
+  doc: https://docs.cockroachlabs.com/docs/stable/jsonb
+- id: R-ALL-037
+  engine:
+  - ALL
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['bit varying','varbit','bit('])
+  severity: warn
+  verdict: table
+  topic: bit strings
+  fix: VARBIT supported; if the app treats it as boolean or text, map via type-map (VARBIT->BOOL or VARBIT->TEXT are allowed pairs).
+  effort_min: 10
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-fetch
+- id: R-PG-040
+  engine:
+  - PG
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['range','int4range','int8range','numrange','tsrange','tstzrange','daterange'])
+  severity: fix
+  verdict: table
+  topic: range types unsupported
+  fix: 'Split into two columns (lower, upper) plus optional CHECK; rewrite && / @> predicates. NOTE (MOLT v1.4.1): column exclusion does not work for this type; read from a source-side staging view that casts the column (see recipes/postgres.md Phase 6 pre-step).'
+  effort_min: 45
+  doc: https://docs.cockroachlabs.com/docs/stable/postgresql-compatibility
+- id: R-PG-041
+  engine:
+  - PG
+  section: C04
+  field: tables[].columns[].udt_kind
+  scope: table
+  condition: any(c.get('udt_kind') == 'composite' for c in get(t,'columns',[]))
+  severity: fix
+  verdict: table
+  topic: composite type column
+  fix: 'CockroachDB has composite types but MOLT and drivers handle them poorly. Flatten into columns or store as JSONB (row_to_json on export). Seen in test: public.price_range failed pre-migration. NOTE (MOLT v1.4.1): column exclusion does not work for this type; read from a source-side staging view that casts the column (see recipes/postgres.md Phase 6 pre-step).'
+  effort_min: 45
+  doc: https://docs.cockroachlabs.com/docs/stable/create-type
+- id: R-PG-042
+  engine:
+  - PG
+  section: C04
+  field: tables[].columns[].udt_kind
+  scope: table
+  condition: any(c.get('udt_kind') == 'domain' for c in get(t,'columns',[]))
+  severity: fix
+  verdict: table
+  topic: domain types
+  fix: 'Inline the base type and re-add the domain CHECK as a table CHECK. Drop dependent views and generated columns first, recreate in Finalize. NOTE (MOLT v1.4.1): column exclusion does not work for this type; read from a source-side staging view that casts the column (see recipes/postgres.md Phase 6 pre-step).'
+  effort_min: 20
+  doc: https://docs.cockroachlabs.com/docs/stable/sql-feature-support
+- id: R-PG-043
+  engine:
+  - PG
+  section: C04
+  field: tables[].columns[].udt_kind
+  scope: table
+  condition: any(c.get('udt_kind') == 'enum' for c in get(t,'columns',[]))
+  severity: warn
+  verdict: table
+  topic: ENUM types
+  fix: Supported. Create the ENUM types on target before tables (Fetch drop-on-target-and-recreate maps to STRING). Add to Convert step, keep label order.
+  effort_min: 10
+  doc: https://docs.cockroachlabs.com/docs/stable/enum
+- id: R-PG-044
+  engine:
+  - PG
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['hstore'])
+  severity: fix
+  verdict: table
+  topic: hstore
+  fix: 'Convert to JSONB with hstore_to_jsonb() in a view or pre-processing script; rewrite -> and ? operators to JSONB equivalents. NOTE (MOLT v1.4.1): column exclusion does not work for this type; read from a source-side staging view that casts the column (see recipes/postgres.md Phase 6 pre-step).'
+  effort_min: 30
+  doc: https://docs.cockroachlabs.com/docs/stable/jsonb
+- id: R-PG-045
+  engine:
+  - PG
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['tsvector','tsquery'])
+  severity: fix
+  verdict: table
+  topic: full text search columns
+  fix: 'CockroachDB supports TSVECTOR/TSQUERY and inverted indexes on them, but MOLT cannot move the column. Drop the column, load, recompute with to_tsvector() as a computed column in Finalize. NOTE (MOLT v1.4.1): column exclusion does not work for this type; read from a source-side staging view that casts the column (see recipes/postgres.md Phase 6 pre-step).'
+  effort_min: 30
+  doc: https://docs.cockroachlabs.com/docs/stable/full-text-search
+- id: R-PG-046
+  engine:
+  - PG
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['citext'])
+  severity: fix
+  verdict: table
+  topic: citext
+  fix: 'Use native CITEXT or STRING with lower()/ILIKE; the citext extension is a no-op. Add to type-map. NOTE (MOLT v1.4.1): column exclusion does not work for this type; read from a source-side staging view that casts the column (see recipes/postgres.md Phase 6 pre-step).'
+  effort_min: 10
+  doc: https://docs.cockroachlabs.com/docs/stable/sql-feature-support
+- id: R-PG-047
+  engine:
+  - PG
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['ltree','cube','earth','macaddr8','pg_lsn','txid_snapshot','tsmultirange'])
+  severity: blocker
+  verdict: table
+  topic: extension types without CockroachDB equivalent
+  fix: 'Store as STRING and move path/cube logic to the app, or exclude the table. Manual work. NOTE (MOLT v1.4.1): column exclusion does not work for this type; read from a source-side staging view that casts the column (see recipes/postgres.md Phase 6 pre-step).'
+  effort_min: 120
+  doc: https://docs.cockroachlabs.com/docs/stable/sql-feature-support
+- id: R-PG-048
+  engine:
+  - PG
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_exact_type(t, ['vector'])
+  severity: warn
+  verdict: table
+  topic: pgvector
+  fix: VECTOR type and vector indexes are supported (v25.2+). Confirm target version; rebuild the vector index in Finalize.
+  effort_min: 20
+  doc: https://docs.cockroachlabs.com/docs/stable/vector
+- id: R-PG-049
+  engine:
+  - PG
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['[]','array'])
+  severity: info
+  verdict: table
+  topic: arrays
+  fix: Supported (no multi-dimensional, no arrays of arrays). Confirm GIN index rebuilt as inverted index in Finalize.
+  effort_min: 5
+  doc: https://docs.cockroachlabs.com/docs/stable/array
+- id: R-PG-050
+  engine:
+  - PG
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['int4','integer','smallint','int2']) and get(d,'C15_network_target.default_int_size',8) == 8
+  severity: info
+  verdict: table
+  topic: INT is INT8
+  fix: CockroachDB INT = INT8. Keep INT4 explicitly if the app/driver expects 32-bit, or set default_int_size=4 on the target.
+  effort_min: 5
+  doc: https://docs.cockroachlabs.com/docs/stable/int
+- id: R-MY-040
+  engine:
+  - MY
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['unsigned'])
+  severity: fix
+  verdict: table
+  topic: UNSIGNED unsupported
+  fix: Map to the next wider signed type (INT UNSIGNED -> INT8, BIGINT UNSIGNED -> DECIMAL(20,0)) and add CHECK (col >= 0).
+  effort_min: 10
+  doc: https://docs.cockroachlabs.com/docs/stable/sql-feature-support
+- id: R-MY-041
+  engine:
+  - MY
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['set('])
+  severity: fix
+  verdict: table
+  topic: SET unsupported
+  fix: Convert to STRING[] or a join table; rewrite FIND_IN_SET.
+  effort_min: 30
+  doc: https://docs.cockroachlabs.com/docs/stable/sql-feature-support
+- id: R-MY-042
+  engine:
+  - MY
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['tinyint(1)'])
+  severity: warn
+  verdict: table
+  topic: TINYINT(1) as BOOL
+  fix: Decide BOOL vs INT2 per column; the app may write 0/1. Add to type-map.
+  effort_min: 5
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-fetch
+- id: R-MY-043
+  engine:
+  - MY
+  section: C04
+  field: tables[].columns[].default
+  scope: table
+  condition: any('0000-00-00' in str(c.get('default','')) for c in get(t,'columns',[])) or get(t,'zero_date_rows',0) > 0
+  severity: fix
+  verdict: table
+  topic: zero dates
+  fix: '''0000-00-00'' is invalid in CockroachDB. Rewrite defaults and UPDATE existing rows to NULL or a sentinel before load.'
+  effort_min: 20
+  doc: https://docs.cockroachlabs.com/docs/stable/date
+- id: R-MY-044
+  engine:
+  - MY
+  section: C04
+  field: tables[].columns[].on_update
+  scope: table
+  condition: any(c.get('on_update') for c in get(t,'columns',[]))
+  severity: fix
+  verdict: table
+  topic: ON UPDATE CURRENT_TIMESTAMP
+  fix: Use CockroachDB `ON UPDATE now()` column clause (supported) in the converted DDL; Convert may drop it silently, check.
+  effort_min: 10
+  doc: https://docs.cockroachlabs.com/docs/stable/create-table
+- id: R-MY-045
+  engine:
+  - MY
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['enum('])
+  severity: warn
+  verdict: table
+  topic: inline ENUM
+  fix: MySQL inline ENUMs become named CockroachDB ENUM types or STRING + CHECK. Choose per column; Convert defaults to STRING.
+  effort_min: 10
+  doc: https://docs.cockroachlabs.com/docs/stable/enum
+- id: R-MY-046
+  engine:
+  - MY
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_exact_type(t, ['year'])
+  severity: info
+  verdict: table
+  topic: YEAR type
+  fix: Map to INT2.
+  effort_min: 5
+  doc: ''
+- id: R-MY-047
+  engine:
+  - MY
+  section: C04
+  field: tables[].columns[].charset
+  scope: table
+  condition: any(str(c.get('charset','')).lower() in ('latin1','utf8mb3','utf8') for c in get(t,'columns',[]))
+  severity: warn
+  verdict: table
+  topic: charset
+  fix: CockroachDB is UTF-8 only. Confirm latin1 data round-trips; convert to utf8mb4 on source first if in doubt.
+  effort_min: 10
+  doc: ''
+- id: R-ORA-040
+  engine:
+  - ORA
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['bfile','rowid','urowid'])
+  severity: blocker
+  verdict: table
+  topic: Oracle physical types
+  fix: BFILE/ROWID/UROWID have no equivalent; drop or replace with STRING pointer. Manual.
+  effort_min: 60
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-fetch
+- id: R-ORA-041
+  engine:
+  - ORA
+  section: C04
+  field: tables[].columns[].udt_kind
+  scope: table
+  condition: any(c.get('udt_kind') in ('object','udt','varray','nested_table') for c in get(t,'columns',[]))
+  severity: blocker
+  verdict: table
+  topic: Oracle UDT / VARRAY / nested table
+  fix: Flatten to JSONB or child tables. Replicator cannot replicate these columns.
+  effort_min: 120
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-replicator
+- id: R-ORA-042
+  engine:
+  - ORA
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['number']) and any(c.get('precision') is None and str(c.get('type','')).lower().startswith('number') for c in get(t,'columns',[]))
+  severity: warn
+  verdict: table
+  topic: NUMBER without precision
+  fix: Unbounded NUMBER maps to DECIMAL. If the column holds integers, map to INT8 in the type-map for index and join performance.
+  effort_min: 10
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-fetch
+- id: R-ORA-043
+  engine:
+  - ORA
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_exact_type(t, ['date'])
+  severity: info
+  verdict: table
+  topic: Oracle DATE has time
+  fix: Oracle DATE carries a time component. Map to TIMESTAMP, not DATE.
+  effort_min: 5
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-fetch
+- id: R-ORA-044
+  engine:
+  - ORA
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_exact_type(t, ['clob','nclob','long','blob','long raw']) and get(t,'max_lob_bytes',0) > 4000
+  severity: warn
+  verdict: table
+  topic: Oracle LOB replication
+  fix: Fetch loads LOBs; Replicator drops CLOB over 4000 chars and LOB-only UPDATEs. Plan a post-cutover LOB reconciliation or keep those tables in a bulk-only wave.
+  effort_min: 45
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-replicator
+- id: R-ORA-045
+  engine:
+  - ORA
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['timestamp with local time zone','interval year'])
+  severity: fix
+  verdict: table
+  topic: Oracle temporal types
+  fix: TIMESTAMP WITH LOCAL TIME ZONE -> TIMESTAMPTZ; INTERVAL YEAR TO MONTH -> INTERVAL (check arithmetic).
+  effort_min: 10
+  doc: ''
+- id: R-MS-040
+  engine:
+  - MS
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_exact_type(t, ['hierarchyid','sql_variant','geography','geometry','image','ntext','text'])
+  severity: fix
+  verdict: table
+  topic: SQL Server legacy / special types
+  fix: hierarchyid -> STRING path; sql_variant -> JSONB or split columns; image/ntext/text -> BYTES/STRING; spatial per R-ALL-031.
+  effort_min: 45
+  doc: ''
+- id: R-MS-041
+  engine:
+  - MS
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_exact_type(t, ['datetime','smalldatetime'])
+  severity: info
+  verdict: table
+  topic: datetime precision
+  fix: datetime has 3.33 ms precision; map to TIMESTAMP(3). Expect Verify/DMS validation noise on rounding.
+  effort_min: 5
+  doc: ''
+- id: R-MS-042
+  engine:
+  - MS
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_type(t, ['uniqueidentifier'])
+  severity: info
+  verdict: table
+  topic: GUID byte order
+  fix: uniqueidentifier -> UUID. DMS may emit mixed-endian text; validate a sample after load.
+  effort_min: 5
+  doc: ''
+- id: R-MS-043
+  engine:
+  - MS
+  section: C04
+  field: tables[].columns[].type
+  scope: table
+  condition: has_exact_type(t, ['rowversion','timestamp'])
+  severity: fix
+  verdict: table
+  topic: rowversion
+  fix: No equivalent. Drop, or replace with crdb_internal_mvcc_timestamp reads / an updated_at ON UPDATE now() column.
+  effort_min: 20
+  doc: ''
+- id: R-MS-044
+  engine:
+  - MS
+  section: C04
+  field: tables[].columns[].identity
+  scope: table
+  condition: any(c.get('identity') for c in get(t,'columns',[])) and get(t,'write_rate_rps',0) >= 50
+  severity: fix
+  verdict: table
+  topic: IDENTITY hotspot
+  fix: 'Same as sequential PK: move to UUID or unique_rowid(); if IDENTITY must stay, use `GENERATED BY DEFAULT AS IDENTITY` with a per-node cache.'
+  effort_min: 30
+  doc: https://docs.cockroachlabs.com/docs/stable/hash-sharded-indexes
+- id: R-ALL-060
+  engine:
+  - PG
+  - MY
+  - ORA
+  - MS
+  section: C05
+  field: tables[].pk_columns[].type, collation
+  scope: table
+  condition: any(str(c.get('type','')).lower() in ('text','varchar','character varying','string','nvarchar','varchar2','char','nchar') or 'char' in str(c.get('type','')).lower() for c in get(t,'pk_columns',[])) and get(d,'C05_collation_identifiers.default_collation','') not in ('C','POSIX','utf8mb4_bin','BINARY','Latin1_General_BIN2')
+  severity: warn
+  verdict: table
+  topic: STRING PK collation mismatch
+  fix: MOLT Verify and DMS validation compare PK order; non-binary source collation vs CockroachDB byte order causes false mismatches. Use COLLATE "C" on source query side or a matching COLLATE on target, or accept and spot-check.
+  effort_min: 15
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-verify
+- id: R-ALL-061
+  engine:
+  - PG
+  - ORA
+  - MS
+  section: C05
+  field: case_sensitive_identifiers
+  scope: migration
+  condition: get(d,'C05_collation_identifiers.mixed_case_identifiers',0) > 0
+  severity: warn
+  verdict: migration
+  topic: identifier casing
+  fix: 'Mixed-case identifiers need quoting everywhere. Decide in Convert: lower-case all (and fix app SQL) or keep quotes and run Fetch/Verify with --case-sensitive.'
+  effort_min: 30
+  doc: https://docs.cockroachlabs.com/docs/molt/migration-strategy
+- id: R-MS-060
+  engine:
+  - MS
+  section: C05
+  field: default_collation
+  scope: migration
+  condition: '''CI'' in str(get(d,''C05_collation_identifiers.default_collation'',''''))'
+  severity: warn
+  verdict: migration
+  topic: case-insensitive comparisons
+  fix: SQL Server default collations are case-insensitive; CockroachDB is case-sensitive. Audit WHERE/JOIN on string columns; use CITEXT or lower() indexes.
+  effort_min: 60
+  doc: ''
+- id: R-MY-060
+  engine:
+  - MY
+  section: C05
+  field: default_collation
+  scope: migration
+  condition: '''_ci'' in str(get(d,''C05_collation_identifiers.default_collation'','''')).lower()'
+  severity: warn
+  verdict: migration
+  topic: case-insensitive comparisons
+  fix: utf8mb4_*_ci collations compare case-insensitively; CockroachDB does not. Audit string equality predicates; use CITEXT or expression indexes on lower().
+  effort_min: 60
+  doc: ''
+- id: R-ALL-070
+  engine:
+  - ALL
+  section: C06
+  field: sequences[]
+  scope: migration
+  condition: len(get(d,'C06_sequences_identity.sequences',[])) > 0
+  severity: fix
+  verdict: migration
+  topic: sequences not migrated by Fetch
+  fix: Create sequences on target in Convert; after final load run `SELECT setval('seq', <source last_value>+cache)` for each (Finalize checklist). Prefer unique_rowid()/UUID where possible.
+  effort_min: 5
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-fetch
+- id: R-ALL-071
+  engine:
+  - ALL
+  section: C06
+  field: sequences[].calls_per_sec
+  scope: migration
+  condition: any(s.get('calls_per_sec',0) > 200 for s in get(d,'C06_sequences_identity.sequences',[]))
+  severity: warn
+  verdict: migration
+  topic: hot sequence
+  fix: A sequence called >200/s is a contention point. Create with CACHE 256 (per-session) or replace with unique_rowid().
+  effort_min: 15
+  doc: https://docs.cockroachlabs.com/docs/stable/create-sequence
+- id: R-CRDB-070
+  engine:
+  - CRDB
+  section: C06
+  field: sequences[]
+  scope: migration
+  condition: len(get(d,'C06_sequences_identity.sequences',[])) > 0 and get(d,'C15_network_target.transfer_path','') == 'ldr'
+  severity: blocker
+  verdict: migration
+  topic: LDR excludes tables with sequences
+  fix: Tables referencing sequences cannot use Logical Data Replication. Use BACKUP/RESTORE or PCR, or replace sequence defaults before LDR.
+  effort_min: 30
+  doc: https://docs.cockroachlabs.com/docs/stable/logical-data-replication-overview
+- id: R-ALL-080
+  engine:
+  - ALL
+  section: C07
+  field: routines[] kind=trigger
+  scope: table
+  condition: get(t,'triggers',0) > 0
+  severity: fix
+  verdict: table
+  topic: triggers
+  fix: Triggers exist in CockroachDB (v24.3+, PL/pgSQL) but MOLT does not convert them and they must be disabled during load. Drop, load, re-create in Finalize after review; move audit triggers to changefeeds where possible.
+  effort_min: 45
+  doc: https://docs.cockroachlabs.com/docs/stable/triggers
+- id: R-ALL-081
+  engine:
+  - ALL
+  section: C07
+  field: routines[] kind=procedure has_commit
+  scope: migration
+  condition: any(r.get('has_commit') for r in get(d,'C07_routines.items',[]))
+  severity: blocker
+  verdict: migration
+  topic: procedures with COMMIT/ROLLBACK inside
+  fix: CockroachDB procedures support COMMIT/ROLLBACK only in limited PL/pgSQL forms. Rewrite transaction control into the app layer.
+  effort_min: 120
+  doc: https://docs.cockroachlabs.com/docs/stable/stored-procedures
+- id: R-ALL-082
+  engine:
+  - ALL
+  section: C07
+  field: routines[].lines
+  scope: migration
+  condition: sum(r.get('lines',0) for r in get(d,'C07_routines.items',[]) if r.get('kind') in ('function','procedure','package','package_body')) > 0
+  severity: warn
+  verdict: migration
+  topic: routine conversion effort
+  fix: Score with ora2pg-style levels (see scoring.md). For Oracle PL/SQL, mm plsql converts each unit with rule rewrites first, then AI, and only units proven on both databases count; the rest are listed with the reason. Use Continuum Migration Assistant for PL/pgSQL where available; T-SQL and unconverted PL/SQL become rewrites into PL/pgSQL or app code.
+  effort_min: 2
+  doc: https://docs.cockroachlabs.com/docs/stable/user-defined-functions
+- id: R-PG-080
+  engine:
+  - PG
+  section: C07
+  field: routines[].language
+  scope: migration
+  condition: any(str(r.get('language','')).lower() in ('plpython3u','plperl','plv8','c') for r in get(d,'C07_routines.items',[]))
+  severity: blocker
+  verdict: migration
+  topic: non-PL/pgSQL languages
+  fix: Only SQL and PL/pgSQL are supported. Rewrite or move to the app.
+  effort_min: 180
+  doc: https://docs.cockroachlabs.com/docs/stable/user-defined-functions
+- id: R-PG-081
+  engine:
+  - PG
+  section: C07
+  field: rules[]
+  scope: table
+  condition: get(t,'rules',0) > 0
+  severity: blocker
+  verdict: table
+  topic: RULEs unsupported
+  fix: CREATE RULE is not supported. Replace with triggers, views, or app logic.
+  effort_min: 60
+  doc: https://docs.cockroachlabs.com/docs/stable/sql-feature-support
+- id: R-ORA-080
+  engine:
+  - ORA
+  section: C07
+  field: routines[] kind=package
+  scope: migration
+  condition: any(r.get('kind') in ('package','package_body') for r in get(d,'C07_routines.items',[]))
+  severity: warn
+  verdict: migration
+  topic: PL/SQL packages
+  fix: No package concept. Convert each package function to a schema-qualified UDF; package state (globals) moves to session vars or tables.
+  effort_min: 240
+  doc: https://docs.cockroachlabs.com/docs/stable/user-defined-functions
+- id: R-ORA-081
+  engine:
+  - ORA
+  section: C07
+  field: jobs[]
+  scope: migration
+  condition: get(d,'C07_routines.scheduler_jobs',0) > 0
+  severity: warn
+  verdict: migration
+  topic: DBMS_SCHEDULER jobs
+  fix: Move to external schedulers (cron, Airflow) calling SQL; row-level TTL covers purge jobs.
+  effort_min: 60
+  doc: https://docs.cockroachlabs.com/docs/stable/row-level-ttl
+- id: R-MS-080
+  engine:
+  - MS
+  section: C07
+  field: routines[] kind=procedure
+  scope: migration
+  condition: any(r.get('kind') == 'procedure' for r in get(d,'C07_routines.items',[]))
+  severity: warn
+  verdict: migration
+  topic: T-SQL procedures
+  fix: No T-SQL support. Rewrite in PL/pgSQL (limited) or the app; temp tables, cursors and TRY/CATCH need redesign.
+  effort_min: 180
+  doc: https://docs.cockroachlabs.com/docs/stable/stored-procedures
+- id: R-MS-081
+  engine:
+  - MS
+  section: C07
+  field: sql_agent_jobs, linked_servers, clr
+  scope: migration
+  condition: get(d,'C07_routines.sql_agent_jobs',0) > 0 or get(d,'C07_routines.clr_assemblies',0) > 0
+  severity: warn
+  verdict: migration
+  topic: SQL Agent jobs / CLR
+  fix: Externalise jobs; CLR has no equivalent, move to services.
+  effort_min: 120
+  doc: ''
+- id: R-ALL-090
+  engine:
+  - PG
+  - MY
+  - ORA
+  - MS
+  section: C08
+  field: tables[].partitioned
+  scope: table
+  condition: get(t,'partitioned',False)
+  severity: fix
+  verdict: table
+  topic: partitioning
+  fix: Load into one CockroachDB table (Fetch treats partitions as children; use table_rename_opts to merge with --use-copy). Re-partition on target only for locality or TTL reasons; CockroachDB partitioning requires Enterprise-style features on self-hosted.
+  effort_min: 45
+  doc: https://docs.cockroachlabs.com/docs/stable/partitioning
+- id: R-PG-090
+  engine:
+  - PG
+  section: C08
+  field: tables[].inherits
+  scope: table
+  condition: get(t,'inherits',False) or get(t,'has_children',False)
+  severity: fix
+  verdict: table
+  topic: table inheritance
+  fix: 'Unsupported. Flatten: create standalone tables, load parent with `SELECT * FROM ONLY parent`, re-add FKs.'
+  effort_min: 45
+  doc: https://docs.cockroachlabs.com/docs/stable/sql-feature-support
+- id: R-PG-091
+  engine:
+  - PG
+  section: C08
+  field: tables[].foreign_table
+  scope: table
+  condition: get(t,'foreign_table',False)
+  severity: blocker
+  verdict: table
+  topic: foreign data wrapper
+  fix: postgres_fdw unsupported. Skip the table or materialise a copy; move federation to the app.
+  effort_min: 60
+  doc: https://docs.cockroachlabs.com/docs/stable/sql-feature-support
+- id: R-PG-092
+  engine:
+  - PG
+  section: C08
+  field: tables[].unlogged
+  scope: table
+  condition: get(t,'unlogged',False)
+  severity: info
+  verdict: table
+  topic: UNLOGGED
+  fix: Becomes a normal replicated table. If it was a cache, consider TTL or leaving it out.
+  effort_min: 5
+  doc: ''
+- id: R-ALL-091
+  engine:
+  - ALL
+  section: C08
+  field: materialized_views[]
+  scope: migration
+  condition: get(d,'C08_storage_structures.materialized_views',0) > 0
+  severity: warn
+  verdict: migration
+  topic: materialized views
+  fix: Supported but not auto-refreshed. Recreate in Finalize; schedule REFRESH MATERIALIZED VIEW externally.
+  effort_min: 20
+  doc: https://docs.cockroachlabs.com/docs/stable/views
+- id: R-ORA-090
+  engine:
+  - ORA
+  section: C08
+  field: tables[].iot, synonyms, dblinks
+  scope: table
+  condition: get(t,'iot',False)
+  severity: info
+  verdict: table
+  topic: index-organized table
+  fix: Every CockroachDB table is PK-organised; IOT maps directly.
+  effort_min: 0
+  doc: ''
+- id: R-ORA-091
+  engine:
+  - ORA
+  section: C08
+  field: synonyms, dblinks
+  scope: migration
+  condition: get(d,'C08_storage_structures.synonyms',0) > 0 or get(d,'C08_storage_structures.dblinks',0) > 0
+  severity: warn
+  verdict: migration
+  topic: synonyms / DB links
+  fix: No synonyms (use search_path or fully qualified names); no DB links (federate in the app).
+  effort_min: 60
+  doc: ''
+- id: R-ORA-092
+  engine:
+  - ORA
+  section: C08
+  field: tables[].name length
+  scope: table
+  condition: len(get(t,'name','')) > 30 or any(len(c.get('name','')) > 30 for c in get(t,'columns',[]))
+  severity: fix
+  verdict: table
+  topic: LogMiner 30-char identifier limit
+  fix: Replicator cannot replicate tables/columns with names over 30 characters. Rename on source (view) or keep in a bulk-only wave.
+  effort_min: 20
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-replicator
+- id: R-ALL-100
+  engine:
+  - ALL
+  section: C09
+  field: tables[].fks
+  scope: table
+  condition: len(get(t,'fks',[])) > 0
+  severity: info
+  verdict: table
+  topic: FKs during load
+  fix: Drop FKs before IMPORT for speed and to avoid ordering failures; re-add in Finalize (Finalize checklist).
+  effort_min: 5
+  doc: https://docs.cockroachlabs.com/docs/molt/migration-overview
+- id: R-ALL-101
+  engine:
+  - ALL
+  section: C09
+  field: tables[].indexes
+  scope: table
+  condition: len([i for i in get(t,'indexes',[]) if not i.get('primary')]) > 0
+  severity: info
+  verdict: table
+  topic: secondary indexes during load
+  fix: Fetch drop-on-target-and-recreate creates only PK and NOT NULL. Create secondary indexes in Finalize (after load) to avoid write amplification during IMPORT.
+  effort_min: 5
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-fetch
+- id: R-ALL-102
+  engine:
+  - ALL
+  section: C09
+  field: tables[].indexes[].type
+  scope: table
+  condition: any(str(i.get('type','')).lower() == 'hash' for i in get(t,'indexes',[]))
+  severity: fix
+  verdict: table
+  topic: hash index
+  fix: Not supported; use a normal B-tree index (or hash-sharded for hotspots).
+  effort_min: 5
+  doc: https://docs.cockroachlabs.com/docs/stable/sql-feature-support
+- id: R-ALL-103
+  engine:
+  - PG
+  - MY
+  - MS
+  section: C09
+  field: tables[].indexes[].prefix_length
+  scope: table
+  condition: any(i.get('prefix_length') for i in get(t,'indexes',[]))
+  severity: fix
+  verdict: table
+  topic: prefix index
+  fix: Use an expression index on substring(col,1,n).
+  effort_min: 10
+  doc: https://docs.cockroachlabs.com/docs/stable/sql-feature-support
+- id: R-PG-100
+  engine:
+  - PG
+  section: C09
+  field: tables[].indexes[].type
+  scope: table
+  condition: any(str(i.get('type','')).lower() in ('gist','spgist','brin') for i in get(t,'indexes',[]))
+  severity: fix
+  verdict: table
+  topic: GiST / SP-GiST / BRIN
+  fix: GiST on geometry -> spatial inverted index; GiST on ranges/exclusion -> app logic; BRIN -> plain index or none.
+  effort_min: 20
+  doc: https://docs.cockroachlabs.com/docs/stable/inverted-indexes
+- id: R-PG-101
+  engine:
+  - PG
+  section: C09
+  field: tables[].exclusion_constraints
+  scope: table
+  condition: get(t,'exclusion_constraints',0) > 0
+  severity: blocker
+  verdict: table
+  topic: EXCLUDE constraints
+  fix: Not supported. Enforce in the app with SELECT FOR UPDATE, or a unique index over a derived key.
+  effort_min: 90
+  doc: https://docs.cockroachlabs.com/docs/stable/sql-feature-support
+- id: R-PG-102
+  engine:
+  - PG
+  section: C09
+  field: tables[].deferrable_fks
+  scope: table
+  condition: get(t,'deferrable_fks',0) > 0
+  severity: fix
+  verdict: table
+  topic: DEFERRABLE constraints
+  fix: Not supported; FKs are checked at statement end. Reorder inserts in the app or drop DEFERRABLE.
+  effort_min: 30
+  doc: https://docs.cockroachlabs.com/docs/stable/foreign-key
+- id: R-PG-103
+  engine:
+  - PG
+  section: C09
+  field: tables[].rls
+  scope: table
+  condition: get(t,'rls',False)
+  severity: fix
+  verdict: table
+  topic: row-level security
+  fix: RLS is supported from v25.2; re-create policies in Finalize and confirm target version. Otherwise enforce in the app.
+  effort_min: 45
+  doc: https://docs.cockroachlabs.com/docs/stable/row-level-security
+- id: R-PG-104
+  engine:
+  - PG
+  section: C09
+  field: tables[].fks[].cross_schema
+  scope: table
+  condition: any(f.get('cross_database') for f in get(t,'fks',[]))
+  severity: fix
+  verdict: table
+  topic: cross-database FK
+  fix: FKs must stay within one database. Map source schemas into one target database.
+  effort_min: 20
+  doc: https://docs.cockroachlabs.com/docs/stable/foreign-key
+- id: R-ALL-104
+  engine:
+  - ALL
+  section: C09
+  field: tables[].checks[].expr
+  scope: table
+  condition: any(c.get('uses_function') for c in get(t,'checks',[]))
+  severity: warn
+  verdict: table
+  topic: CHECK with function calls
+  fix: CHECK expressions must be immutable and cannot call UDFs. Simplify or move to trigger/app.
+  effort_min: 15
+  doc: https://docs.cockroachlabs.com/docs/stable/check
+- id: R-CRDB-100
+  engine:
+  - CRDB
+  section: C09
+  field: tables[].indexes[].expression, column_families, triggers, udfs
+  scope: table
+  condition: get(d,'C15_network_target.transfer_path','') == 'ldr' and (any(i.get('expression') for i in get(t,'indexes',[])) or get(t,'column_families',1) > 1 or get(t,'triggers',0) > 0 or get(t,'uses_udf',False))
+  severity: blocker
+  verdict: table
+  topic: LDR table restrictions
+  fix: LDR excludes tables with expression indexes, multiple column families, triggers or UDF references. Use BACKUP/RESTORE for these tables.
+  effort_min: 15
+  doc: https://docs.cockroachlabs.com/docs/stable/logical-data-replication-overview
+- id: R-ALL-110
+  engine:
+  - PG
+  - MY
+  - ORA
+  - MS
+  section: C10
+  field: column_privileges
+  scope: migration
+  condition: get(d,'C10_privileges_roles.column_level_grants',0) > 0
+  severity: fix
+  verdict: migration
+  topic: column-level privileges
+  fix: Not supported. Expose views with the permitted columns and grant on the views.
+  effort_min: 30
+  doc: https://docs.cockroachlabs.com/docs/stable/postgresql-compatibility
+- id: R-ALL-111
+  engine:
+  - ALL
+  section: C10
+  field: roles[]
+  scope: migration
+  condition: len(get(d,'C10_privileges_roles.roles',[])) > 0
+  severity: info
+  verdict: migration
+  topic: users and roles
+  fix: Dumps, Fetch and BACKUP/RESTORE (database level) do not carry users. Generate a grants script in Prepare from the collector output.
+  effort_min: 3
+  doc: https://docs.cockroachlabs.com/docs/stable/grant
+- id: R-ALL-120
+  engine:
+  - PG
+  - MY
+  - ORA
+  - MS
+  section: C11
+  field: isolation_level
+  scope: migration
+  condition: str(get(d,'C11_workload.default_isolation','')).lower().replace('_',' ') in ('read committed','read uncommitted','repeatable read')
+  severity: warn
+  verdict: migration
+  topic: isolation level
+  fix: App was built for weaker isolation. Enable READ COMMITTED on the cluster (`SET CLUSTER SETTING sql.txn.read_committed_isolation.enabled=true`) and default the app role to it, or add retry logic for SERIALIZABLE 40001 errors. Decide in Design.
+  effort_min: 60
+  doc: https://docs.cockroachlabs.com/docs/stable/read-committed
+- id: R-ALL-121
+  engine:
+  - ALL
+  section: C11
+  field: max_txn_duration_s
+  scope: migration
+  condition: get(d,'C11_workload.p99_txn_duration_s',0) > 5
+  severity: warn
+  verdict: migration
+  topic: long transactions
+  fix: Long transactions under SERIALIZABLE raise retry and contention risk. Shorten, batch, or use READ COMMITTED; expect retries during bulk load.
+  effort_min: 60
+  doc: https://docs.cockroachlabs.com/docs/stable/transaction-retry-error-reference
+- id: R-ALL-122
+  engine:
+  - ALL
+  section: C11
+  field: dml_per_table[].same_row_update_ratio
+  scope: table
+  condition: get(t,'same_row_update_ratio',0) > 0.2 and get(t,'write_rate_rps',0) >= 20
+  severity: warn
+  verdict: table
+  topic: same-row contention
+  fix: Many updates to the same rows serialise. Redesign to append rows, use SELECT FOR UPDATE to order waits, or move the counter out. Test under load before cutover.
+  effort_min: 90
+  doc: https://docs.cockroachlabs.com/docs/stable/performance-best-practices-overview
+- id: R-ALL-123
+  engine:
+  - ALL
+  section: C11
+  field: top_sql[]
+  scope: migration
+  condition: len(get(d,'C11_workload.top_sql',[])) > 0
+  severity: info
+  verdict: migration
+  topic: shadow test list
+  fix: Copy top_sql into the Blueprint verify section; run each on the loaded target with EXPLAIN ANALYZE and compare latency.
+  effort_min: 10
+  doc: https://docs.cockroachlabs.com/docs/molt/migration-strategy
+- id: R-ALL-124
+  engine:
+  - ALL
+  section: C11
+  field: top_sql[].pattern
+  scope: migration
+  condition: any(any(k in str(q.get('text','')).lower() for k in ('select count(*) from','offset ','for update skip locked','distinct on')) for q in get(d,'C11_workload.top_sql',[]))
+  severity: warn
+  verdict: migration
+  topic: query patterns that behave differently
+  fix: COUNT(*) is a full scan (no stats shortcut), large OFFSET pagination is slow (use keyset), SKIP LOCKED is supported but semantics differ under SERIALIZABLE. Review each.
+  effort_min: 20
+  doc: https://docs.cockroachlabs.com/docs/stable/performance-best-practices-overview
+- id: R-ALL-125
+  engine:
+  - ALL
+  section: C11
+  field: connections
+  scope: migration
+  condition: get(d,'C11_workload.peak_connections',0) > 4 * max(1, get(d,'C15_network_target.target_vcpus',8))
+  severity: warn
+  verdict: migration
+  topic: connection count
+  fix: Keep active connections around 4x vCPUs; add a pooler (PgBouncer/driver pool) or size the cluster up.
+  effort_min: 30
+  doc: https://docs.cockroachlabs.com/docs/stable/connection-pooling
+- id: R-ALL-126
+  engine:
+  - ALL
+  section: C11
+  field: lock_waits
+  scope: migration
+  condition: get(d,'C11_workload.lock_wait_events_per_min',0) > 100
+  severity: warn
+  verdict: migration
+  topic: existing contention
+  fix: Contention on source becomes retries on target. Identify the hot tables (R-ALL-122/123) and fix before cutover.
+  effort_min: 60
+  doc: https://docs.cockroachlabs.com/docs/stable/performance-recipes
+- id: R-ALL-130
+  engine:
+  - ALL
+  section: C11
+  field: write_bytes_per_hour, total_size
+  scope: migration
+  condition: 'True'
+  severity: info
+  verdict: migration
+  topic: sizing heuristic
+  fix: 'HEURISTIC, computed by assess/sizing.py (constants in assess/sizing.yaml; `mm size` shows the math). Storage = data x 1.3 x RF 3 / 0.6 x growth 1.5; vCPUs = max(peak statements/sec / 1000, busy Oracle CPUs x 2); nodes = max(3, storage / 2.5 TB, vCPUs / vCPU per node). Cloud: Standard up to ~1 TB in one region, Advanced/self-hosted otherwise or when PCR/multi-region is needed. Validate with a load test.'
+  effort_min: 0
+  doc: https://docs.cockroachlabs.com/docs/stable/recommended-production-settings
+- id: R-ALL-131
+  engine:
+  - ALL
+  section: C11
+  field: wal_or_redo_bytes_per_hour
+  scope: migration
+  condition: get(d,'C11_workload.change_bytes_per_hour',0) > 50*1024**3
+  severity: warn
+  verdict: migration
+  topic: replication throughput
+  fix: More than 50 GB/h of change volume strains single-stream Replicator. Split by schema into several Replicator processes or plan a shorter bulk-load-with-downtime window.
+  effort_min: 60
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-replicator
+- id: R-PG-140
+  engine:
+  - PG
+  section: C12
+  field: wal_level, max_replication_slots, max_wal_senders
+  scope: migration
+  condition: get(d,'C15_network_target.needs_replication',False) and (str(get(d,'C12_cdc_prerequisites.wal_level','')) != 'logical' or get(d,'C12_cdc_prerequisites.free_replication_slots',0) < 1)
+  severity: blocker
+  verdict: migration
+  topic: PG logical replication prerequisites
+  fix: Set wal_level=logical, max_replication_slots>=1 free, max_wal_senders>=1 (restart needed); on RDS set rds.logical_replication=1. Replicator also needs REPLICA IDENTITY on PK-less tables.
+  effort_min: 30
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-replicator
+- id: R-PG-141
+  engine:
+  - PG
+  section: C12
+  field: is_replica
+  scope: migration
+  condition: get(d,'C12_cdc_prerequisites.is_replica',False)
+  severity: blocker
+  verdict: migration
+  topic: source must be primary
+  fix: Fetch replication checkpoints and Replicator require the primary. Point at the writer endpoint.
+  effort_min: 5
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-replicator
+- id: R-MY-140
+  engine:
+  - MY
+  section: C12
+  field: gtid_mode, binlog_format, binlog_row_image, binlog_row_metadata
+  scope: migration
+  condition: get(d,'C15_network_target.needs_replication',False) and (str(get(d,'C12_cdc_prerequisites.gtid_mode','')).upper() != 'ON' or str(get(d,'C12_cdc_prerequisites.binlog_format','')).upper() != 'ROW' or str(get(d,'C12_cdc_prerequisites.binlog_row_image','')).upper() != 'FULL')
+  severity: blocker
+  verdict: migration
+  topic: MySQL binlog prerequisites
+  fix: Set gtid_mode=ON, enforce_gtid_consistency=ON, binlog_format=ROW, binlog_row_image=FULL, binlog_row_metadata=FULL (or pass --fetchMetadata), and retain binlogs >= migration window.
+  effort_min: 30
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-replicator
+- id: R-ORA-140
+  engine:
+  - ORA
+  section: C12
+  field: archivelog, supplemental_logging, force_logging
+  scope: migration
+  condition: get(d,'C15_network_target.needs_replication',False) and (not get(d,'C12_cdc_prerequisites.archivelog',False) or not get(d,'C12_cdc_prerequisites.supplemental_logging_all',False))
+  severity: blocker
+  verdict: migration
+  topic: LogMiner prerequisites
+  fix: ALTER DATABASE ARCHIVELOG; ALTER DATABASE ADD SUPPLEMENTAL LOG DATA (ALL) COLUMNS; FORCE LOGGING; redo retention >= migration window; grants on V$DATABASE, V$SESSION, V$TRANSACTION, V$LOGMNR_CONTENTS.
+  effort_min: 45
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-replicator
+- id: R-ORA-141
+  engine:
+  - ORA
+  section: C12
+  field: version, cdb
+  scope: migration
+  condition: str(get(d,'version','')).startswith(('11','12'))
+  severity: blocker
+  verdict: migration
+  topic: unsupported Oracle version
+  fix: Fetch supports 19c EE and 21c XE. For 12c/11g use AWS DMS (Binary Reader for LOBs) as the data path or upgrade source first.
+  effort_min: 60
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-fetch
+- id: R-MS-140
+  engine:
+  - MS
+  section: C12
+  field: cdc_enabled, recovery_model
+  scope: migration
+  condition: get(d,'C15_network_target.needs_replication',False) and (not get(d,'C12_cdc_prerequisites.cdc_enabled',False) or str(get(d,'C12_cdc_prerequisites.recovery_model','')).upper() != 'FULL')
+  severity: blocker
+  verdict: migration
+  topic: SQL Server CDC prerequisites (DMS path)
+  fix: FULL recovery model, MS-CDC or MS-Replication enabled (sys.sp_cdc_enable_db), log retention >= window, sysadmin for DMS user or the documented minimal grants.
+  effort_min: 45
+  doc: https://docs.cockroachlabs.com/docs/stable/aws-dms
+- id: R-CRDB-140
+  engine:
+  - CRDB
+  section: C12
+  field: rangefeed_enabled, version
+  scope: migration
+  condition: get(d,'C15_network_target.transfer_path','') in ('ldr','changefeed','pcr') and not get(d,'C12_cdc_prerequisites.rangefeed_enabled',False)
+  severity: blocker
+  verdict: migration
+  topic: rangefeeds
+  fix: SET CLUSTER SETTING kv.rangefeed.enabled = true on the source cluster.
+  effort_min: 5
+  doc: https://docs.cockroachlabs.com/docs/stable/create-changefeed
+- id: R-CRDB-141
+  engine:
+  - CRDB
+  section: C12
+  field: version
+  scope: migration
+  condition: get(d,'C15_network_target.transfer_path','') in ('backup_restore','') and get(d,'C15_network_target.major_version_gap',0) > 1
+  severity: blocker
+  verdict: migration
+  topic: BACKUP/RESTORE version gate
+  fix: RESTORE is supported into the same or the next major version only. Upgrade the source cluster first or restore via an intermediate cluster.
+  effort_min: 120
+  doc: https://docs.cockroachlabs.com/docs/stable/restoring-backups-across-versions
+- id: R-CRDB-142
+  engine:
+  - CRDB
+  section: C12
+  field: multi_region
+  scope: migration
+  condition: get(d,'C08_storage_structures.multi_region_databases',0) > 0 and get(d,'C15_network_target.target_regions',1) == 1
+  severity: blocker
+  verdict: migration
+  topic: multi-region to single-region restore
+  fix: You cannot restore a multi-region database into a single-region cluster. Create the target with matching regions or convert the database to single-region before backup.
+  effort_min: 60
+  doc: https://docs.cockroachlabs.com/docs/cockroachcloud/take-and-restore-self-managed-backups
+- id: R-CRDB-143
+  engine:
+  - CRDB
+  section: C12
+  field: transfer_path, target_tier
+  scope: migration
+  condition: get(d,'C15_network_target.transfer_path','') == 'pcr' and get(d,'C15_network_target.target_tier','') not in ('advanced','self-hosted')
+  severity: blocker
+  verdict: migration
+  topic: PCR tier limit
+  fix: PCR is Advanced-to-Advanced (limited access) or self-hosted only, single-region, same cloud. Use BACKUP/RESTORE for Standard/Basic.
+  effort_min: 15
+  doc: https://docs.cockroachlabs.com/docs/cockroachcloud/physical-cluster-replication
+- id: R-ALL-150
+  engine:
+  - PG
+  - MY
+  - ORA
+  - MS
+  section: C13
+  field: oldest_open_txn_s
+  scope: migration
+  condition: get(d,'C13_long_txn_ddl.oldest_open_txn_s',0) > 3600
+  severity: warn
+  verdict: migration
+  topic: open transactions block snapshot
+  fix: Long open transactions delay consistent snapshot / slot creation and bloat redo retention. Kill or finish them before starting Fetch with replication.
+  effort_min: 15
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-fetch
+- id: R-ALL-151
+  engine:
+  - PG
+  - MY
+  - ORA
+  section: C13
+  field: ddl_per_day
+  scope: migration
+  condition: get(d,'C15_network_target.needs_replication',False) and get(d,'C13_long_txn_ddl.ddl_per_day',0) > 0
+  severity: warn
+  verdict: migration
+  topic: DDL during replication
+  fix: Replicator breaks on DDL. Freeze schema changes (and TRUNCATE, which is not captured) for the replication window; document the freeze in the cutover plan.
+  effort_min: 15
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-replicator
+- id: R-PG-160
+  engine:
+  - PG
+  section: C14
+  field: extensions[]
+  scope: migration
+  condition: any(e in ('postgis','pg_trgm','pgcrypto','vector','uuid-ossp','btree_gin','btree_gist') for e in get(d,'C14_extensions_features.extensions',[]))
+  severity: info
+  verdict: migration
+  topic: partially supported extensions
+  fix: CREATE EXTENSION is a no-op; postgis/pg_trgm/pgcrypto/vector are partially built in, btree_gin/gist are not (use inverted/normal indexes). Test the specific functions used.
+  effort_min: 15
+  doc: https://docs.cockroachlabs.com/docs/stable/sql-feature-support
+- id: R-PG-161
+  engine:
+  - PG
+  section: C14
+  field: extensions[]
+  scope: migration
+  condition: any(e in ('timescaledb','pg_partman','pg_cron','postgres_fdw','dblink','plv8','plpython3u','pg_stat_statements','pgaudit','pglogical','citus','pg_repack','hll','age') for e in get(d,'C14_extensions_features.extensions',[]))
+  severity: warn
+  verdict: migration
+  topic: unsupported extensions
+  fix: 'Each needs a replacement: timescaledb/partman -> TTL + plain tables; pg_cron -> external scheduler; fdw/dblink -> app; pg_stat_statements -> SQL Activity; pgaudit -> audit logging.'
+  effort_min: 60
+  doc: https://docs.cockroachlabs.com/docs/stable/sql-feature-support
+- id: R-PG-162
+  engine:
+  - PG
+  section: C14
+  field: features.listen_notify
+  scope: migration
+  condition: get(d,'C14_extensions_features.features.listen_notify',False)
+  severity: blocker
+  verdict: migration
+  topic: LISTEN/NOTIFY
+  fix: Not supported. Replace with changefeeds (CDC to Kafka/webhook) or polling.
+  effort_min: 120
+  doc: https://docs.cockroachlabs.com/docs/stable/change-data-capture-overview
+- id: R-PG-163
+  engine:
+  - PG
+  section: C14
+  field: features.advisory_locks_session
+  scope: migration
+  condition: get(d,'C14_extensions_features.features.advisory_locks',False)
+  severity: fix
+  verdict: migration
+  topic: advisory locks
+  fix: Only transaction-scoped pg_advisory_xact_lock* exist; session-scoped pg_advisory_lock errors and pg_try_advisory_lock is a silent no-op. Audit call sites.
+  effort_min: 45
+  doc: https://docs.cockroachlabs.com/docs/stable/postgresql-compatibility
+- id: R-ALL-160
+  engine:
+  - PG
+  - MY
+  - ORA
+  - MS
+  section: C14
+  field: features.xa, features.prepared_transactions
+  scope: migration
+  condition: get(d,'C14_extensions_features.features.xa',False) or get(d,'C14_extensions_features.features.prepared_transactions',False)
+  severity: blocker
+  verdict: migration
+  topic: XA / two-phase commit
+  fix: XA syntax unsupported; PREPARE TRANSACTION support is limited. Redesign distributed transactions (saga/outbox).
+  effort_min: 240
+  doc: https://docs.cockroachlabs.com/docs/stable/postgresql-compatibility
+- id: R-ALL-161
+  engine:
+  - PG
+  - MY
+  - ORA
+  - MS
+  section: C14
+  field: features.temp_tables, features.cursors
+  scope: migration
+  condition: get(d,'C14_extensions_features.features.temp_tables',False) or get(d,'C14_extensions_features.features.cursors',False)
+  severity: info
+  verdict: migration
+  topic: temp tables / cursors
+  fix: Temp tables supported (sql.defaults.experimental_temporary_tables.enabled); cursors partially. Test the routines that use them.
+  effort_min: 15
+  doc: https://docs.cockroachlabs.com/docs/stable/sql-feature-support
+- id: R-ALL-162
+  engine:
+  - PG
+  - MY
+  - ORA
+  - MS
+  section: C14
+  field: features.ddl_in_transaction
+  scope: migration
+  condition: get(d,'C14_extensions_features.features.ddl_in_txn',False)
+  severity: warn
+  verdict: migration
+  topic: DDL inside transactions
+  fix: Mixing DDL and DML in one transaction is restricted (schema change job model). ORMs with migration-in-transaction need autocommit_before_ddl or separate transactions.
+  effort_min: 30
+  doc: https://docs.cockroachlabs.com/docs/stable/online-schema-changes
+- id: R-MS-160
+  engine:
+  - MS
+  section: C14
+  field: features.linked_servers, features.filestream, features.service_broker
+  scope: migration
+  condition: get(d,'C14_extensions_features.features.service_broker',False) or get(d,'C14_extensions_features.features.filestream',False) or get(d,'C14_extensions_features.features.linked_servers',0) > 0
+  severity: blocker
+  verdict: migration
+  topic: Service Broker / FILESTREAM / linked servers
+  fix: No equivalents. Service Broker -> changefeeds + queue; FILESTREAM -> object storage; linked servers -> app federation.
+  effort_min: 180
+  doc: ''
+- id: R-ORA-160
+  engine:
+  - ORA
+  section: C14
+  field: features.flashback, features.aq, features.vpd
+  scope: migration
+  condition: get(d,'C14_extensions_features.features.advanced_queuing',False) or get(d,'C14_extensions_features.features.vpd',False)
+  severity: blocker
+  verdict: migration
+  topic: Oracle AQ / VPD
+  fix: AQ -> changefeeds + external queue; VPD -> row-level security (v25.2+) or views.
+  effort_min: 180
+  doc: https://docs.cockroachlabs.com/docs/stable/row-level-security
+- id: R-ALL-170
+  engine:
+  - ALL
+  section: C15
+  field: target_tier, bucket_available
+  scope: migration
+  condition: get(d,'C15_network_target.target_tier','') in ('basic','standard','advanced') and not get(d,'C15_network_target.bucket_available',False)
+  severity: blocker
+  verdict: migration
+  topic: staging bucket required for Cloud targets
+  fix: Cloud clusters cannot read --local-path file servers. Provision S3/GCS/Azure bucket with credentials (or --use-implicit-auth / assume-role), or fall back to --direct-copy (slower, no continuation).
+  effort_min: 30
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-fetch
+- id: R-ALL-171
+  engine:
+  - ALL
+  section: C15
+  field: source_reachable_from_molt_host
+  scope: migration
+  condition: not get(d,'C15_network_target.source_reachable',True)
+  severity: blocker
+  verdict: migration
+  topic: connectivity
+  fix: MOLT host must reach both source and target. Run MOLT inside the source VPC (EC2/VM) with egress to the Cloud cluster (PrivateLink/VPC peering on Standard/Advanced, public IP allowlist on Basic).
+  effort_min: 60
+  doc: https://docs.cockroachlabs.com/docs/cockroachcloud/network-authorization
+- id: R-ALL-172
+  engine:
+  - ALL
+  section: C15
+  field: target_tier, downtime_tolerance
+  scope: migration
+  condition: get(d,'C15_network_target.target_tier','') == 'basic' and get(d,'C01_object_inventory.summary.total_size_bytes',0) > 100*1024**3
+  severity: warn
+  verdict: migration
+  topic: Basic tier sizing
+  fix: Basic is request-unit billed and IMPORT of >100 GB will be slow and costly. Use Standard or Advanced, or accept longer windows.
+  effort_min: 15
+  doc: https://docs.cockroachlabs.com/docs/cockroachcloud/plan-your-cluster-basic
+- id: R-ALL-173
+  engine:
+  - ALL
+  section: C15
+  field: tables_must_stay_online
+  scope: migration
+  condition: get(d,'C15_network_target.tables_online_during_load',False)
+  severity: warn
+  verdict: migration
+  topic: IMPORT INTO takes tables offline
+  fix: If the target must be queryable during load use --use-copy (bucket) or --direct-copy; expect 2-4x slower load and no compression/continuation with direct-copy.
+  effort_min: 15
+  doc: https://docs.cockroachlabs.com/docs/molt/molt-fetch
+- id: R-ALL-174
+  engine:
+  - ALL
+  section: C15
+  field: molt_host_memory
+  scope: migration
+  condition: get(d,'C15_network_target.molt_host_memory_gb',16) < 8
+  severity: warn
+  verdict: migration
+  topic: MOLT host resources
+  fix: Fetch buffers rows in memory across export-concurrency x table-concurrency workers. Use >= 8 GB RAM (16 GB for wide rows) or lower concurrency/row-batch-size.
+  effort_min: 10
+  doc: https://docs.cockroachlabs.com/docs/molt/migration-strategy
+- id: R-MS-170
+  engine:
+  - MS
+  section: C15
+  field: engine
+  scope: migration
+  condition: 'True'
+  severity: warn
+  verdict: migration
+  topic: SQL Server data path is partner tooling
+  fix: MOLT Fetch/Replicator/Verify do not support SQL Server. Data moves with AWS DMS (or Striim/Qlik) to CockroachDB as a PostgreSQL target; schema comes from MOLT Convert. Follow recipes/sqlserver.md.
+  effort_min: 120
+  doc: https://docs.cockroachlabs.com/docs/stable/aws-dms
+- id: R-CRDB-170
+  engine:
+  - CRDB
+  section: C15
+  field: engine
+  scope: migration
+  condition: 'True'
+  severity: info
+  verdict: migration
+  topic: CRDB-to-CRDB path selection
+  fix: 'No schema conversion needed. Pick transfer path by tier: Advanced <- BACKUP/RESTORE (downtime) or PCR (limited access, near-zero); Standard/Basic <- BACKUP/RESTORE; self-hosted <-> self-hosted <- BACKUP/RESTORE, LDR (table-level, live) or PCR. See recipes/crdb-*.md.'
+  effort_min: 0
+  doc: https://docs.cockroachlabs.com/docs/cockroachcloud/take-and-restore-self-managed-backups

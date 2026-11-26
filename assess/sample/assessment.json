@@ -1,0 +1,633 @@
+{
+ "engine": "postgres",
+ "engine_code": "PG",
+ "version": "16.4",
+ "database": "ma_sample",
+ "migration": {
+  "status": "blocked",
+  "complexity": "C",
+  "effort_days": 9.9,
+  "routine_days": 1.6,
+  "approach": "Phased Delta with Failback",
+  "load_time_hours_import": 0.6,
+  "load_time_hours_copy": 1.8,
+  "sizing": {
+   "heuristic": true,
+   "nodes": 3,
+   "vcpus_total": 24,
+   "replicated_storage_gb": 1170.0,
+   "recommended_tier": "Standard",
+   "tier_constraints": [],
+   "pooler_recommended": true
+  }
+ },
+ "counts": {
+  "fix-then-MOLT": 2,
+  "manual": 2,
+  "MOLT-ready": 1,
+  "skip": 1
+ },
+ "tables": [
+  {
+   "schema": "public",
+   "name": "orders",
+   "verdict": "fix-then-MOLT",
+   "rows": 320000000,
+   "size_bytes": 214748364800,
+   "write_rate_rps": 420,
+   "hits": [
+    {
+     "id": "R-ALL-020",
+     "severity": "fix",
+     "topic": "sequential-key hotspot",
+     "fix": "High-write table with a sequential leading PK will hotspot one range. Switch to UUID / gen_random_uuid(), unique_rowid(), or a hash-sharded PK. Keep old id as a secondary column if the app needs it.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/hash-sharded-indexes",
+     "section": "C03",
+     "count": 1,
+     "effort_min": 45
+    },
+    {
+     "id": "R-ALL-022",
+     "severity": "warn",
+     "topic": "timestamp-leading index hotspot",
+     "fix": "Append-only writes pile onto the last range. Use a hash-sharded secondary index (USING HASH) or prefix with a low-cardinality column.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/hash-sharded-indexes",
+     "section": "C03",
+     "count": 1,
+     "effort_min": 20
+    },
+    {
+     "id": "R-PG-043",
+     "severity": "warn",
+     "topic": "ENUM types",
+     "fix": "Supported. Create the ENUM types on target before tables (Fetch drop-on-target-and-recreate maps to STRING). Add to Convert step, keep label order.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/enum",
+     "section": "C04",
+     "count": 1,
+     "effort_min": 10
+    },
+    {
+     "id": "R-ALL-080",
+     "severity": "fix",
+     "topic": "triggers",
+     "fix": "Triggers exist in CockroachDB (v24.3+, PL/pgSQL) but MOLT does not convert them and they must be disabled during load. Drop, load, re-create in Finalize after review; move audit triggers to changefeeds where possible.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/triggers",
+     "section": "C07",
+     "count": 1,
+     "effort_min": 45
+    },
+    {
+     "id": "R-ALL-090",
+     "severity": "fix",
+     "topic": "partitioning",
+     "fix": "Load into one CockroachDB table (Fetch treats partitions as children; use table_rename_opts to merge with --use-copy). Re-partition on target only for locality or TTL reasons; CockroachDB partitioning requires Enterprise-style features on self-hosted.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/partitioning",
+     "section": "C08",
+     "count": 1,
+     "effort_min": 45
+    },
+    {
+     "id": "R-ALL-100",
+     "severity": "info",
+     "topic": "FKs during load",
+     "fix": "Drop FKs before IMPORT for speed and to avoid ordering failures; re-add in Finalize (Finalize checklist).",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/migration-overview",
+     "section": "C09",
+     "count": 1,
+     "effort_min": 5
+    },
+    {
+     "id": "R-ALL-101",
+     "severity": "info",
+     "topic": "secondary indexes during load",
+     "fix": "Fetch drop-on-target-and-recreate creates only PK and NOT NULL. Create secondary indexes in Finalize (after load) to avoid write amplification during IMPORT.",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/molt-fetch",
+     "section": "C09",
+     "count": 1,
+     "effort_min": 5
+    }
+   ]
+  },
+  {
+   "schema": "public",
+   "name": "customers",
+   "verdict": "fix-then-MOLT",
+   "rows": 12000000,
+   "size_bytes": 8589934592,
+   "write_rate_rps": 15,
+   "hits": [
+    {
+     "id": "R-PG-041",
+     "severity": "fix",
+     "topic": "composite type column",
+     "fix": "CockroachDB has composite types but MOLT and drivers handle them poorly. Flatten into columns or store as JSONB (row_to_json on export). Seen in test: public.price_range failed pre-migration.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/create-type",
+     "section": "C04",
+     "count": 1,
+     "effort_min": 45
+    },
+    {
+     "id": "R-PG-042",
+     "severity": "fix",
+     "topic": "domain types",
+     "fix": "Inline the base type and re-add the domain CHECK as a table CHECK. Drop dependent views and generated columns first, recreate in Finalize.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/sql-feature-support",
+     "section": "C04",
+     "count": 1,
+     "effort_min": 20
+    },
+    {
+     "id": "R-PG-045",
+     "severity": "fix",
+     "topic": "full text search columns",
+     "fix": "CockroachDB supports TSVECTOR/TSQUERY and inverted indexes on them, but MOLT cannot move the column. Drop the column, load, recompute with to_tsvector() as a computed column in Finalize.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/full-text-search",
+     "section": "C04",
+     "count": 1,
+     "effort_min": 30
+    },
+    {
+     "id": "R-PG-046",
+     "severity": "fix",
+     "topic": "citext",
+     "fix": "Use native CITEXT or STRING with lower()/ILIKE; the citext extension is a no-op. Add to type-map.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/sql-feature-support",
+     "section": "C04",
+     "count": 1,
+     "effort_min": 10
+    },
+    {
+     "id": "R-ALL-080",
+     "severity": "fix",
+     "topic": "triggers",
+     "fix": "Triggers exist in CockroachDB (v24.3+, PL/pgSQL) but MOLT does not convert them and they must be disabled during load. Drop, load, re-create in Finalize after review; move audit triggers to changefeeds where possible.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/triggers",
+     "section": "C07",
+     "count": 1,
+     "effort_min": 45
+    },
+    {
+     "id": "R-ALL-101",
+     "severity": "info",
+     "topic": "secondary indexes during load",
+     "fix": "Fetch drop-on-target-and-recreate creates only PK and NOT NULL. Create secondary indexes in Finalize (after load) to avoid write amplification during IMPORT.",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/molt-fetch",
+     "section": "C09",
+     "count": 1,
+     "effort_min": 5
+    },
+    {
+     "id": "R-PG-103",
+     "severity": "fix",
+     "topic": "row-level security",
+     "fix": "RLS is supported from v25.2; re-create policies in Finalize and confirm target version. Otherwise enforce in the app.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/row-level-security",
+     "section": "C09",
+     "count": 1,
+     "effort_min": 45
+    }
+   ]
+  },
+  {
+   "schema": "public",
+   "name": "room_bookings",
+   "verdict": "manual",
+   "rows": 900000,
+   "size_bytes": 536870912,
+   "write_rate_rps": 5,
+   "hits": [
+    {
+     "id": "R-ALL-021",
+     "severity": "warn",
+     "topic": "sequential key (low write rate)",
+     "fix": "Acceptable at this write rate. Still remove the sequence dependency (Fetch does not migrate sequences); consider unique_rowid() default.",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/migration-strategy",
+     "section": "C03",
+     "count": 1,
+     "effort_min": 15
+    },
+    {
+     "id": "R-PG-040",
+     "severity": "fix",
+     "topic": "range types unsupported",
+     "fix": "Split into two columns (lower, upper) plus optional CHECK; rewrite && / @> predicates.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/postgresql-compatibility",
+     "section": "C04",
+     "count": 1,
+     "effort_min": 45
+    },
+    {
+     "id": "R-PG-050",
+     "severity": "info",
+     "topic": "INT is INT8",
+     "fix": "CockroachDB INT = INT8. Keep INT4 explicitly if the app/driver expects 32-bit, or set default_int_size=4 on the target.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/int",
+     "section": "C04",
+     "count": 1,
+     "effort_min": 5
+    },
+    {
+     "id": "R-ALL-101",
+     "severity": "info",
+     "topic": "secondary indexes during load",
+     "fix": "Fetch drop-on-target-and-recreate creates only PK and NOT NULL. Create secondary indexes in Finalize (after load) to avoid write amplification during IMPORT.",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/molt-fetch",
+     "section": "C09",
+     "count": 1,
+     "effort_min": 5
+    },
+    {
+     "id": "R-PG-100",
+     "severity": "fix",
+     "topic": "GiST / SP-GiST / BRIN",
+     "fix": "GiST on geometry -> spatial inverted index; GiST on ranges/exclusion -> app logic; BRIN -> plain index or none.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/inverted-indexes",
+     "section": "C09",
+     "count": 1,
+     "effort_min": 20
+    },
+    {
+     "id": "R-PG-101",
+     "severity": "blocker",
+     "topic": "EXCLUDE constraints",
+     "fix": "Not supported. Enforce in the app with SELECT FOR UPDATE, or a unique index over a derived key.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/sql-feature-support",
+     "section": "C09",
+     "count": 1,
+     "effort_min": 90
+    }
+   ]
+  },
+  {
+   "schema": "public",
+   "name": "audit_log",
+   "verdict": "manual",
+   "rows": 117000000,
+   "size_bytes": 96636764160,
+   "write_rate_rps": 800,
+   "hits": [
+    {
+     "id": "R-ALL-010",
+     "severity": "fix",
+     "topic": "primary key required",
+     "fix": "MOLT Fetch shards by PK and Replicator needs one. Add a natural PK or a UUID column before migration; last resort `--skip-pk-check` (single batch, slow, no replication).",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/molt-fetch",
+     "section": "C02",
+     "count": 1,
+     "effort_min": 30
+    },
+    {
+     "id": "R-ALL-022",
+     "severity": "warn",
+     "topic": "timestamp-leading index hotspot",
+     "fix": "Append-only writes pile onto the last range. Use a hash-sharded secondary index (USING HASH) or prefix with a low-cardinality column.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/hash-sharded-indexes",
+     "section": "C03",
+     "count": 1,
+     "effort_min": 20
+    },
+    {
+     "id": "R-ALL-036",
+     "severity": "info",
+     "topic": "JSON becomes JSONB",
+     "fix": "JSON maps to JSONB (key order and whitespace not preserved, duplicate keys collapsed). Verify may flag textual mismatch; compare semantically.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/jsonb",
+     "section": "C04",
+     "count": 1,
+     "effort_min": 5
+    },
+    {
+     "id": "R-PG-081",
+     "severity": "blocker",
+     "topic": "RULEs unsupported",
+     "fix": "CREATE RULE is not supported. Replace with triggers, views, or app logic.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/sql-feature-support",
+     "section": "C07",
+     "count": 1,
+     "effort_min": 60
+    },
+    {
+     "id": "R-PG-092",
+     "severity": "info",
+     "topic": "UNLOGGED",
+     "fix": "Becomes a normal replicated table. If it was a cache, consider TTL or leaving it out.",
+     "doc": "",
+     "section": "C08",
+     "count": 1,
+     "effort_min": 5
+    },
+    {
+     "id": "R-ALL-101",
+     "severity": "info",
+     "topic": "secondary indexes during load",
+     "fix": "Fetch drop-on-target-and-recreate creates only PK and NOT NULL. Create secondary indexes in Finalize (after load) to avoid write amplification during IMPORT.",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/molt-fetch",
+     "section": "C09",
+     "count": 1,
+     "effort_min": 5
+    },
+    {
+     "id": "R-PG-100",
+     "severity": "fix",
+     "topic": "GiST / SP-GiST / BRIN",
+     "fix": "GiST on geometry -> spatial inverted index; GiST on ranges/exclusion -> app logic; BRIN -> plain index or none.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/inverted-indexes",
+     "section": "C09",
+     "count": 1,
+     "effort_min": 20
+    }
+   ]
+  },
+  {
+   "schema": "public",
+   "name": "counters",
+   "verdict": "MOLT-ready",
+   "rows": 12,
+   "size_bytes": 8192,
+   "write_rate_rps": 60,
+   "hits": [
+    {
+     "id": "R-ALL-023",
+     "severity": "warn",
+     "topic": "single-row / counter contention",
+     "fix": "Small hot table (counters, config rows) serialises writes. Move counters to per-shard rows summed on read, or to the app cache; expect retry errors otherwise.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/performance-best-practices-overview",
+     "section": "C03",
+     "count": 1,
+     "effort_min": 60
+    },
+    {
+     "id": "R-ALL-060",
+     "severity": "warn",
+     "topic": "STRING PK collation mismatch",
+     "fix": "MOLT Verify and DMS validation compare PK order; non-binary source collation vs CockroachDB byte order causes false mismatches. Use COLLATE \"C\" on source query side or a matching COLLATE on target, or accept and spot-check.",
+     "doc": "https://docs.cockroachlabs.com/docs/molt/molt-verify",
+     "section": "C05",
+     "count": 1,
+     "effort_min": 15
+    },
+    {
+     "id": "R-ALL-122",
+     "severity": "warn",
+     "topic": "same-row contention",
+     "fix": "Many updates to the same rows serialise. Redesign to append rows, use SELECT FOR UPDATE to order waits, or move the counter out. Test under load before cutover.",
+     "doc": "https://docs.cockroachlabs.com/docs/stable/performance-best-practices-overview",
+     "section": "C11",
+     "count": 1,
+     "effort_min": 90
+    }
+   ]
+  },
+  {
+   "schema": "legacy",
+   "name": "remote_prices",
+   "verdict": "skip",
+   "rows": 5000,
+   "size_bytes": 1048576,
+   "hits": []
+  }
+ ],
+ "migration_hits": [
+  {
+   "id": "R-ALL-070",
+   "severity": "fix",
+   "topic": "sequences not migrated by Fetch",
+   "fix": "Create sequences on target in Convert; after final load run `SELECT setval('seq', <source last_value>+cache)` for each (Finalize checklist). Prefer unique_rowid()/UUID where possible.",
+   "doc": "https://docs.cockroachlabs.com/docs/molt/molt-fetch",
+   "section": "C06",
+   "count": 3,
+   "effort_min": 15
+  },
+  {
+   "id": "R-ALL-071",
+   "severity": "warn",
+   "topic": "hot sequence",
+   "fix": "A sequence called >200/s is a contention point. Create with CACHE 256 (per-session) or replace with unique_rowid().",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/create-sequence",
+   "section": "C06",
+   "count": 1,
+   "effort_min": 15
+  },
+  {
+   "id": "R-ALL-081",
+   "severity": "blocker",
+   "topic": "procedures with COMMIT/ROLLBACK inside",
+   "fix": "CockroachDB procedures support COMMIT/ROLLBACK only in limited PL/pgSQL forms. Rewrite transaction control into the app layer.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/stored-procedures",
+   "section": "C07",
+   "count": 1,
+   "effort_min": 120
+  },
+  {
+   "id": "R-ALL-082",
+   "severity": "warn",
+   "topic": "routine conversion effort",
+   "fix": "Score with ora2pg-style levels (see scoring.md). Use Continuum Migration Assistant for PL/pgSQL where available; T-SQL and PL/SQL packages are manual rewrites into PL/pgSQL or app code.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/user-defined-functions",
+   "section": "C07",
+   "count": 245,
+   "effort_min": 490
+  },
+  {
+   "id": "R-PG-080",
+   "severity": "blocker",
+   "topic": "non-PL/pgSQL languages",
+   "fix": "Only SQL and PL/pgSQL are supported. Rewrite or move to the app.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/user-defined-functions",
+   "section": "C07",
+   "count": 1,
+   "effort_min": 180
+  },
+  {
+   "id": "R-ALL-091",
+   "severity": "warn",
+   "topic": "materialized views",
+   "fix": "Supported but not auto-refreshed. Recreate in Finalize; schedule REFRESH MATERIALIZED VIEW externally.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/views",
+   "section": "C08",
+   "count": 1,
+   "effort_min": 20
+  },
+  {
+   "id": "R-ALL-110",
+   "severity": "fix",
+   "topic": "column-level privileges",
+   "fix": "Not supported. Expose views with the permitted columns and grant on the views.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/postgresql-compatibility",
+   "section": "C10",
+   "count": 1,
+   "effort_min": 30
+  },
+  {
+   "id": "R-ALL-111",
+   "severity": "info",
+   "topic": "users and roles",
+   "fix": "Dumps, Fetch and BACKUP/RESTORE (database level) do not carry users. Generate a grants script in Prepare from the collector output.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/grant",
+   "section": "C10",
+   "count": 3,
+   "effort_min": 9
+  },
+  {
+   "id": "R-ALL-120",
+   "severity": "warn",
+   "topic": "isolation level",
+   "fix": "App was built for weaker isolation. Enable READ COMMITTED on the cluster (`SET CLUSTER SETTING sql.txn.read_committed_isolation.enabled=true`) and default the app role to it, or add retry logic for SERIALIZABLE 40001 errors. Decide in Design.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/read-committed",
+   "section": "C11",
+   "count": 1,
+   "effort_min": 60
+  },
+  {
+   "id": "R-ALL-121",
+   "severity": "warn",
+   "topic": "long transactions",
+   "fix": "Long transactions under SERIALIZABLE raise retry and contention risk. Shorten, batch, or use READ COMMITTED; expect retries during bulk load.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/transaction-retry-error-reference",
+   "section": "C11",
+   "count": 1,
+   "effort_min": 60
+  },
+  {
+   "id": "R-ALL-123",
+   "severity": "info",
+   "topic": "shadow test list",
+   "fix": "Copy top_sql into the Blueprint verify section; run each on the loaded target with EXPLAIN ANALYZE and compare latency.",
+   "doc": "https://docs.cockroachlabs.com/docs/molt/migration-strategy",
+   "section": "C11",
+   "count": 1,
+   "effort_min": 10
+  },
+  {
+   "id": "R-ALL-124",
+   "severity": "warn",
+   "topic": "query patterns that behave differently",
+   "fix": "COUNT(*) is a full scan (no stats shortcut), large OFFSET pagination is slow (use keyset), SKIP LOCKED is supported but semantics differ under SERIALIZABLE. Review each.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/performance-best-practices-overview",
+   "section": "C11",
+   "count": 1,
+   "effort_min": 20
+  },
+  {
+   "id": "R-ALL-125",
+   "severity": "warn",
+   "topic": "connection count",
+   "fix": "Keep active connections around 4x vCPUs; add a pooler (PgBouncer/driver pool) or size the cluster up.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/connection-pooling",
+   "section": "C11",
+   "count": 1,
+   "effort_min": 30
+  },
+  {
+   "id": "R-ALL-126",
+   "severity": "warn",
+   "topic": "existing contention",
+   "fix": "Contention on source becomes retries on target. Identify the hot tables (R-ALL-122/123) and fix before cutover.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/performance-recipes",
+   "section": "C11",
+   "count": 1,
+   "effort_min": 60
+  },
+  {
+   "id": "R-ALL-130",
+   "severity": "info",
+   "topic": "sizing heuristic",
+   "fix": "HEURISTIC. Node count = max(3, ceil(total_size_bytes*3 (RF) / 2.5 TB per node), ceil(peak_qps / 8000 per 8-vCPU node)). Tier: Basic if <10 GB and <500 qps and no private connectivity; Standard if <~1 TB and bursty; Advanced/self-hosted otherwise or when PCR/private link/multi-region needed. Validate with a load test.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/recommended-production-settings",
+   "section": "C11",
+   "count": 1,
+   "effort_min": 0
+  },
+  {
+   "id": "R-PG-140",
+   "severity": "blocker",
+   "topic": "PG logical replication prerequisites",
+   "fix": "Set wal_level=logical, max_replication_slots>=1 free, max_wal_senders>=1 (restart needed); on RDS set rds.logical_replication=1. Replicator also needs REPLICA IDENTITY on PK-less tables.",
+   "doc": "https://docs.cockroachlabs.com/docs/molt/molt-replicator",
+   "section": "C12",
+   "count": 1,
+   "effort_min": 30
+  },
+  {
+   "id": "R-ALL-150",
+   "severity": "warn",
+   "topic": "open transactions block snapshot",
+   "fix": "Long open transactions delay consistent snapshot / slot creation and bloat redo retention. Kill or finish them before starting Fetch with replication.",
+   "doc": "https://docs.cockroachlabs.com/docs/molt/molt-fetch",
+   "section": "C13",
+   "count": 1,
+   "effort_min": 15
+  },
+  {
+   "id": "R-ALL-151",
+   "severity": "warn",
+   "topic": "DDL during replication",
+   "fix": "Replicator breaks on DDL. Freeze schema changes (and TRUNCATE, which is not captured) for the replication window; document the freeze in the cutover plan.",
+   "doc": "https://docs.cockroachlabs.com/docs/molt/molt-replicator",
+   "section": "C13",
+   "count": 1,
+   "effort_min": 15
+  },
+  {
+   "id": "R-PG-160",
+   "severity": "info",
+   "topic": "partially supported extensions",
+   "fix": "CREATE EXTENSION is a no-op; postgis/pg_trgm/pgcrypto/vector are partially built in, btree_gin/gist are not (use inverted/normal indexes). Test the specific functions used.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/sql-feature-support",
+   "section": "C14",
+   "count": 1,
+   "effort_min": 15
+  },
+  {
+   "id": "R-PG-161",
+   "severity": "warn",
+   "topic": "unsupported extensions",
+   "fix": "Each needs a replacement: timescaledb/partman -> TTL + plain tables; pg_cron -> external scheduler; fdw/dblink -> app; pg_stat_statements -> SQL Activity; pgaudit -> audit logging.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/sql-feature-support",
+   "section": "C14",
+   "count": 1,
+   "effort_min": 60
+  },
+  {
+   "id": "R-PG-162",
+   "severity": "blocker",
+   "topic": "LISTEN/NOTIFY",
+   "fix": "Not supported. Replace with changefeeds (CDC to Kafka/webhook) or polling.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/change-data-capture-overview",
+   "section": "C14",
+   "count": 1,
+   "effort_min": 120
+  },
+  {
+   "id": "R-PG-163",
+   "severity": "fix",
+   "topic": "advisory locks",
+   "fix": "Only transaction-scoped pg_advisory_xact_lock* exist; session-scoped pg_advisory_lock errors and pg_try_advisory_lock is a silent no-op. Audit call sites.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/postgresql-compatibility",
+   "section": "C14",
+   "count": 1,
+   "effort_min": 45
+  },
+  {
+   "id": "R-ALL-161",
+   "severity": "info",
+   "topic": "temp tables / cursors",
+   "fix": "Temp tables supported (sql.defaults.experimental_temporary_tables.enabled); cursors partially. Test the routines that use them.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/sql-feature-support",
+   "section": "C14",
+   "count": 1,
+   "effort_min": 15
+  },
+  {
+   "id": "R-ALL-162",
+   "severity": "warn",
+   "topic": "DDL inside transactions",
+   "fix": "Mixing DDL and DML in one transaction is restricted (schema change job model). ORMs with migration-in-transaction need autocommit_before_ddl or separate transactions.",
+   "doc": "https://docs.cockroachlabs.com/docs/stable/online-schema-changes",
+   "section": "C14",
+   "count": 1,
+   "effort_min": 30
+  }
+ ],
+ "rule_errors": []
+}

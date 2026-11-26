@@ -1,0 +1,76 @@
+# Migration Method with docker compose (the same image as the one-line `docker run`; see DEPLOY.md).
+#
+#   cp .env.example .env                      # optional: every setting has a default
+#   docker compose up -d                      # console on http://localhost:8790
+#   docker compose --profile lab up -d        # + an Oracle 23ai practice lab (set the MM_LAB_* lines in .env first)
+#   docker compose --profile tls up -d        # + Caddy with automatic HTTPS for MM_DOMAIN
+#   docker compose exec mm mm doctor          # the mm command line against the same /data
+#
+# Everything the console keeps is in the mm-data volume; `docker compose pull && docker compose up -d` upgrades.
+name: migration-console
+
+services:
+  mm:
+    image: ${MM_IMAGE:-ghcr.io/roachsharath/crdb-migration-console:latest}
+    platform: linux/amd64
+    restart: unless-stopped
+    ports:
+      - "${MM_BIND:-127.0.0.1}:${MM_PORT:-8790}:8790"
+    volumes:
+      - mm-data:/data
+    environment:
+      MM_ADMIN_EMAIL: ${MM_ADMIN_EMAIL:-}
+      MM_ADMIN_PASSWORD: ${MM_ADMIN_PASSWORD:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      MM_CONSOLE_SECURE_COOKIE: ${MM_CONSOLE_SECURE_COOKIE:-0}
+      # the practice lab (profile lab); leave MM_LAB_ORACLE_URL empty without it
+      MM_LAB_ORACLE_URL: ${MM_LAB_ORACLE_URL:-}
+      MM_LAB_SYS_PW: ${MM_LAB_SYS_PW:-}
+      MM_LAB_APP_PW: ${MM_LAB_APP_PW:-}
+      MM_LAB_COLLECT_PW: ${MM_LAB_COLLECT_PW:-}
+      MM_LAB_MOLT_PW: ${MM_LAB_MOLT_PW:-}
+
+  # Oracle 23ai Free set up like `lab.sh up`: ARCHIVELOG + supplemental logging, the migration users, schema APP
+  # with data and a live-writes job. First start takes a few minutes (docker compose logs -f oracle: "lab ready").
+  oracle:
+    profiles: [lab]
+    image: docker.io/gvenzl/oracle-free:23-slim-faststart
+    platform: linux/amd64
+    restart: unless-stopped
+    shm_size: 1g
+    environment:
+      ORACLE_PASSWORD: ${MM_LAB_SYS_PW:-}
+      MM_LAB_APP_PW: ${MM_LAB_APP_PW:-}
+      MM_LAB_COLLECT_PW: ${MM_LAB_COLLECT_PW:-}
+      MM_LAB_MOLT_PW: ${MM_LAB_MOLT_PW:-}
+    volumes:
+      - oracle-data:/opt/oracle/oradata
+      - ./lab/oracle/compose-init.sh:/container-entrypoint-initdb.d/10-mm-lab.sh:ro
+      - ./lab/oracle/sql:/opt/mm-lab-sql:ro
+    ports:
+      - "127.0.0.1:${MM_LAB_ORACLE_PORT:-1521}:1521"   # for osql/SQL*Plus from the host; the console uses oracle:1521
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10m
+      retries: 5
+
+  # HTTPS in front of the console: certificates from Let's Encrypt for MM_DOMAIN (its DNS must point here and
+  # ports 80/443 must be reachable). Set MM_CONSOLE_SECURE_COOKIE=1 with it.
+  caddy:
+    profiles: [tls]
+    image: docker.io/library/caddy:2
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "${MM_DOMAIN:-localhost}", "--to", "mm:8790"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+    depends_on: [mm]
+
+volumes:
+  mm-data:
+  oracle-data:
+  caddy-data:

@@ -1,0 +1,42 @@
+# Migration Method toolbox: everything an Oracle -> CockroachDB migration needs
+# in one image, so the customer installs nothing but docker/podman.
+#   molt + replicator (Oracle builds), Oracle Instant Client + SQL*Plus,
+#   python3 + PyYAML + python-oracledb (bin/osql), cockroach CLI, and the Migration Method itself (mm).
+#   mm runs Oracle SQL through osql (thin mode); SQL*Plus stays for MM_SQLPLUS=sqlplus (e.g. a listener that
+#   requires Native Network Encryption). The app image (Containerfile.app) has no Instant Client of ours.
+#
+# Why not cockroachdb/molt:oracle-*: as of oracle-1.4.3 that image has no Oracle
+# Instant Client (molt fails with "failed to connect to the source database",
+# DPI-1047 under the hood) and oracle-1.4.2/1.4.3 need GLIBC 2.38 on an
+# Ubuntu 22.04 base, so they don't start at all.
+#
+# Build:  podman build --arch amd64 -t mm-toolbox:latest -f tools/container/Containerfile .
+ARG MOLT_IMAGE=docker.io/cockroachdb/molt:oracle-1.4.3
+ARG CRDB_IMAGE=docker.io/cockroachdb/cockroach:v26.2.5
+FROM ${MOLT_IMAGE} AS molt
+FROM ${CRDB_IMAGE} AS crdb
+
+FROM docker.io/library/ubuntu:24.04
+ARG IC_BASE=https://download.oracle.com/otn_software/linux/instantclient
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates curl unzip libaio1t64 python3 python3-yaml python3-pip jq tini \
+ && ln -s /usr/lib/x86_64-linux-gnu/libaio.so.1t64 /usr/lib/x86_64-linux-gnu/libaio.so.1 \
+ && mkdir -p /opt/oracle && cd /opt/oracle \
+ && curl -fsSLo basic.zip   ${IC_BASE}/instantclient-basic-linuxx64.zip \
+ && curl -fsSLo sqlplus.zip ${IC_BASE}/instantclient-sqlplus-linuxx64.zip \
+ && unzip -q basic.zip && unzip -qo sqlplus.zip && rm -f *.zip \
+ && ln -s /opt/oracle/instantclient_* /opt/oracle/instantclient \
+ && echo /opt/oracle/instantclient > /etc/ld.so.conf.d/oracle.conf && ldconfig \
+ && pip3 install --no-cache-dir --break-system-packages --disable-pip-version-check oracledb \
+ && apt-get purge -y unzip python3-pip && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
+ENV PATH=/opt/oracle/instantclient:/opt/mm/bin:$PATH \
+    LD_LIBRARY_PATH=/opt/oracle/instantclient \
+    MM_HOME=/opt/mm \
+    MM_IN_TOOLBOX=1
+COPY --from=molt /app/molt /app/replicator /usr/local/bin/
+COPY --from=crdb /cockroach/cockroach /usr/local/bin/cockroach
+COPY . /opt/mm
+RUN chmod +x /opt/mm/bin/* && molt --version && sqlplus -V && osql --version
+WORKDIR /work
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["mm", "help"]

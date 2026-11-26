@@ -1,0 +1,83 @@
+{
+  "engine": "postgres",
+  "version": "16.4",
+  "database": "ma_sample",
+  "collected_at": "2026-09-24T10:00:00Z",
+  "C01_object_inventory": {
+    "summary": {"tables": 6, "views": 3, "materialized_views": 1, "sequences": 3, "functions": 12, "procedures": 1, "triggers": 2, "indexes": 14, "total_size_bytes": 322122547200, "total_rows": 450000000},
+    "tables": [
+      {"schema": "public", "name": "orders", "rows": 320000000, "size_bytes": 214748364800, "lob_bytes": 0, "max_lob_bytes": 0,
+       "has_pk": true, "pk_columns": [{"name": "id", "type": "int8", "is_sequential": true}],
+       "write_rate_rps": 420, "same_row_update_ratio": 0.05,
+       "columns": [{"name": "id", "type": "int8"}, {"name": "customer_id", "type": "int8"}, {"name": "status", "type": "order_status", "udt_kind": "enum"}, {"name": "total", "type": "numeric(12,2)"}, {"name": "created_at", "type": "timestamptz"}, {"name": "meta", "type": "jsonb"}],
+       "indexes": [{"name": "orders_pkey", "primary": true, "columns": ["id"]}, {"name": "orders_created_idx", "type": "btree", "columns": ["created_at"], "leading_type": "timestamptz"}, {"name": "orders_meta_gin", "type": "gin", "columns": ["meta"]}],
+       "fks": [{"name": "orders_customer_fk", "ref_table": "customers"}], "checks": [], "triggers": 1, "rules": 0,
+       "partitioned": true, "partition_type": "range", "inherits": false, "unlogged": false, "rls": false, "deferrable_fks": 0, "exclusion_constraints": 0, "foreign_table": false},
+      {"schema": "public", "name": "customers", "rows": 12000000, "size_bytes": 8589934592, "lob_bytes": 0, "max_lob_bytes": 0,
+       "has_pk": true, "pk_columns": [{"name": "id", "type": "uuid", "is_sequential": false}],
+       "write_rate_rps": 15, "same_row_update_ratio": 0.3,
+       "columns": [{"name": "id", "type": "uuid"}, {"name": "email", "type": "citext"}, {"name": "address", "type": "address_t", "udt_kind": "composite"}, {"name": "phone", "type": "phone_number", "udt_kind": "domain"}, {"name": "search", "type": "tsvector"}],
+       "indexes": [{"name": "customers_pkey", "primary": true, "columns": ["id"]}, {"name": "customers_search_gin", "type": "gin", "columns": ["search"]}],
+       "fks": [], "checks": [{"name": "email_chk", "uses_function": false}], "triggers": 1, "rules": 0,
+       "partitioned": false, "inherits": false, "unlogged": false, "rls": true, "deferrable_fks": 0, "exclusion_constraints": 0, "foreign_table": false},
+      {"schema": "public", "name": "room_bookings", "rows": 900000, "size_bytes": 536870912,
+       "has_pk": true, "pk_columns": [{"name": "id", "type": "int4", "is_sequential": true}],
+       "write_rate_rps": 5,
+       "columns": [{"name": "id", "type": "int4"}, {"name": "room", "type": "int4"}, {"name": "during", "type": "tstzrange"}],
+       "indexes": [{"name": "room_bookings_pkey", "primary": true, "columns": ["id"]}, {"name": "room_bookings_excl", "type": "gist", "columns": ["room", "during"]}],
+       "fks": [], "checks": [], "triggers": 0, "rules": 0,
+       "partitioned": false, "inherits": false, "unlogged": false, "rls": false, "deferrable_fks": 0, "exclusion_constraints": 1, "foreign_table": false},
+      {"schema": "public", "name": "audit_log", "rows": 117000000, "size_bytes": 96636764160,
+       "has_pk": false, "unique_not_null_index": false, "pk_columns": [],
+       "write_rate_rps": 800,
+       "columns": [{"name": "at", "type": "timestamptz"}, {"name": "actor", "type": "text"}, {"name": "payload", "type": "json"}],
+       "indexes": [{"name": "audit_at_idx", "type": "brin", "columns": ["at"], "leading_type": "timestamptz"}],
+       "fks": [], "checks": [], "triggers": 0, "rules": 1,
+       "partitioned": false, "inherits": false, "unlogged": true, "rls": false, "deferrable_fks": 0, "exclusion_constraints": 0, "foreign_table": false},
+      {"schema": "public", "name": "counters", "rows": 12, "size_bytes": 8192,
+       "has_pk": true, "pk_columns": [{"name": "name", "type": "text", "is_sequential": false}],
+       "write_rate_rps": 60, "same_row_update_ratio": 0.9,
+       "columns": [{"name": "name", "type": "text"}, {"name": "value", "type": "int8"}],
+       "indexes": [{"name": "counters_pkey", "primary": true, "columns": ["name"]}],
+       "fks": [], "checks": [], "triggers": 0, "rules": 0,
+       "partitioned": false, "inherits": false, "unlogged": false, "rls": false, "deferrable_fks": 0, "exclusion_constraints": 0, "foreign_table": false},
+      {"schema": "legacy", "name": "remote_prices", "rows": 5000, "size_bytes": 1048576,
+       "has_pk": true, "pk_columns": [{"name": "sku", "type": "text", "is_sequential": false}],
+       "write_rate_rps": 0,
+       "columns": [{"name": "sku", "type": "text"}, {"name": "price", "type": "money"}],
+       "indexes": [], "fks": [], "checks": [], "triggers": 0, "rules": 0,
+       "partitioned": false, "inherits": false, "unlogged": false, "rls": false, "deferrable_fks": 0, "exclusion_constraints": 0, "foreign_table": true}
+    ]
+  },
+  "C04_type_histogram": {"int8": 5, "uuid": 1, "citext": 1, "tsvector": 1, "tstzrange": 1, "json": 1, "jsonb": 1, "money": 1, "timestamptz": 3},
+  "C05_collation_identifiers": {"default_collation": "en_US.utf8", "mixed_case_identifiers": 0},
+  "C06_sequences_identity": {"sequences": [{"name": "orders_id_seq", "last_value": 320000512, "calls_per_sec": 420}, {"name": "room_bookings_id_seq", "last_value": 900010, "calls_per_sec": 5}, {"name": "invoice_no_seq", "last_value": 88123, "calls_per_sec": 2}]},
+  "C07_routines": {
+    "items": [
+      {"name": "calc_total", "kind": "function", "language": "plpgsql", "lines": 40, "has_commit": false},
+      {"name": "archive_orders", "kind": "procedure", "language": "plpgsql", "lines": 120, "has_commit": true},
+      {"name": "orders_audit_trg", "kind": "trigger_function", "language": "plpgsql", "lines": 25, "has_commit": false},
+      {"name": "geo_score", "kind": "function", "language": "plpython3u", "lines": 60, "has_commit": false}
+    ],
+    "scheduler_jobs": 0
+  },
+  "C08_storage_structures": {"materialized_views": 1, "synonyms": 0, "dblinks": 0, "multi_region_databases": 0},
+  "C10_privileges_roles": {"roles": ["app_rw", "app_ro", "reporting"], "column_level_grants": 2},
+  "C11_workload": {
+    "default_isolation": "read committed",
+    "peak_qps": 9500, "peak_connections": 600, "p99_txn_duration_s": 7.5,
+    "lock_wait_events_per_min": 240, "change_bytes_per_hour": 12884901888,
+    "top_sql": [
+      {"text": "SELECT * FROM orders WHERE customer_id = $1 ORDER BY created_at DESC LIMIT 20 OFFSET $2", "calls": 120000, "mean_ms": 4.1},
+      {"text": "UPDATE counters SET value = value + 1 WHERE name = $1", "calls": 200000, "mean_ms": 1.2},
+      {"text": "SELECT count(*) FROM orders WHERE status = 'open'", "calls": 5000, "mean_ms": 820}
+    ]
+  },
+  "C12_cdc_prerequisites": {"wal_level": "replica", "free_replication_slots": 0, "max_wal_senders": 10, "is_replica": false},
+  "C13_long_txn_ddl": {"oldest_open_txn_s": 5400, "ddl_per_day": 2},
+  "C14_extensions_features": {
+    "extensions": ["citext", "pg_trgm", "pg_stat_statements", "postgres_fdw", "plpython3u"],
+    "features": {"listen_notify": true, "advisory_locks": true, "xa": false, "prepared_transactions": false, "temp_tables": true, "cursors": false, "ddl_in_txn": true}
+  },
+  "C15_network_target": {"source_reachable": true, "default_int_size": 8}
+}

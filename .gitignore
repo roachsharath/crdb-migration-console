@@ -1,0 +1,12 @@
+*.env
+**/collector-output.json
+**/assessment.json
+!assess/sample/*
+!blueprint/EXAMPLE-*
+.DS_Store
+__pycache__/
+!assess/e2e/**
+recipes/*.log
+/fetch-*.log
+/verify-*.log
+dist/
