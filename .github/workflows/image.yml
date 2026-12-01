@@ -1,6 +1,6 @@
 # Build the app image (tools/container/Containerfile.app) for linux/amd64 and push it to
 # ghcr.io/roachsharath/crdb-migration-console: :latest and :sha-<short> from the default branch, :<tag> (and :latest) from v* tags.
-# The package is private; people pull it after `docker login ghcr.io` with a token that has read:packages (DEPLOY.md).
+# The package is public: anyone can pull it without signing in (DEPLOY.md).
 name: image
 
 on:

@@ -13,7 +13,7 @@
 #
 # Settings (environment):
 #   MM_IMAGE            image to run (default ghcr.io/roachsharath/crdb-migration-console:latest)
-#   GHCR_USER/GHCR_TOKEN  pull credentials for the private GHCR image (a token with read:packages); or
+#   GHCR_USER/GHCR_TOKEN  pull credentials, only for a private image (a token with read:packages); or
 #                       --ship-image: copy your local copy of the image over SSH instead (no token on the VM)
 #   MM_DOMAIN           your own DNS name instead of <ip>.sslip.io (point it at the VM's IP)
 #   MM_ADMIN_EMAIL      create the console admin at boot with a generated password (printed); otherwise the first

@@ -26,8 +26,8 @@ for trials and validation only); add your own Oracle source and real CockroachDB
 | **Linux** | Docker Engine (`curl -fsSL https://get.docker.com \| sh`) or podman (`podman run ...` with the same arguments). |
 | **AWS, GCP, Azure** | `tools/deploy.sh aws` (or `gcp`, `azure`) from a checkout, with that cloud's CLI signed in. See below. |
 
-**The image is private** until it's published: sign in to GHCR once with a GitHub token that has `read:packages`
-(GitHub › Settings › Developer settings › Personal access tokens; SSO-authorise it for `cockroachlabs`):
+The image is public on GHCR, so `docker run` pulls it with no sign-in. If you run your own private copy, sign in
+once with a GitHub token that has `read:packages`:
 
 ```
 echo <token> | docker login ghcr.io -u <github-user> --password-stdin
@@ -79,7 +79,7 @@ your current public IP on 443 and 22. cloud-init (`tools/cloud-init.yaml`) insta
 Caddy; the console is up 3-5 minutes after the script returns. Port 80 is open to everyone only so Let's Encrypt
 can issue the `<ip>.sslip.io` certificate (Caddy answers the challenge and redirects to 443); `--private-tls` keeps
 80 closed and uses Caddy's own CA instead (browser warning). Environment: `MM_IMAGE`, `GHCR_USER` + `GHCR_TOKEN`
-(private image), `MM_DOMAIN` (your DNS name), `MM_ADMIN_EMAIL` (admin created at boot, password printed),
+(only for a private image), `MM_DOMAIN` (your DNS name), `MM_ADMIN_EMAIL` (admin created at boot, password printed),
 `MM_DEPLOY_NAME` (default `mm-<you>`), `MM_SSH_KEY`, `AWS_REGION` / `MM_GCP_ZONE` / `MM_AZURE_LOCATION`. GHCR
 token and admin password travel in the VM's user data: anyone who can describe the VM can read them.
 To use it from another network, rerun with the new IP or add it to the security group/firewall rule.
