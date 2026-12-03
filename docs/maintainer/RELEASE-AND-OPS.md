@@ -38,8 +38,9 @@ Risks in this process:
 - The image is pushed before the smoke test, so a broken image is already published when the test fails. Also,
   `mm doctor | head -3` cannot fail the step, because without `pipefail` the exit status comes from `head`
   [inferred: the workflow sets no `shell:` option].
-- Both repos' `compose.yaml`, `DEPLOY.md`, `Containerfile.app` comment and `aws-demo-container.sh` default to the
-  personal namespace `ghcr.io/roachsharath/...`, even in A (ASSET-INVENTORY section 2) [read].
+- In B, `compose.yaml`, `DEPLOY.md`, the `Containerfile.app` comment and `aws-demo-container.sh` default to the
+  personal namespace `ghcr.io/roachsharath/...`; A uses `ghcr.io/cockroachlabs/migration-console` throughout and has
+  no `roachsharath` reference (ASSET-INVENTORY section 2) [read: grep of A].
 - The Oracle Instant Client libraries are copied into the app image from the MOLT image, and `tools/package.sh
   --with-image` ships Instant Client in the toolbox image. The licence check is left to the operator
   (`tools/package.sh:7`; `DEPLOY.md:118-119`) [read] (Q59).
