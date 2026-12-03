@@ -11,3 +11,4 @@ recipes/*.log
 /verify-*.log
 dist/
 reference/
+.vscode/
