@@ -21,6 +21,7 @@ risks a new maintainer should act on first.
 |---|---|
 | [QUESTIONS-FOR-KT.md](QUESTIONS-FOR-KT.md) | 60 questions for the knowledge-transfer session, most important first, plus the labelling conventions |
 | [KT-AGENDA-CROSSWALK.md](KT-AGENDA-CROSSWALK.md) | Each question in the 2026-12-04 KT agenda: what these documents already answer, and what to ask live |
+| [LAB-WALKTHROUGH.md](LAB-WALKTHROUGH.md) | Demo script for one end-to-end migration in the console against the compose lab (not yet dry-run) |
 | [ASSET-INVENTORY.md](ASSET-INVENTORY.md) | Repos, registries, images, cloud resources, hosts, secrets by name, credential files by path, people |
 | [HISTORY.md](HISTORY.md) | Timeline, tags, authors, churn, significant changes, fragile areas, A vs B divergence, security history |
 | [MM-COMMANDS.md](MM-COMMANDS.md) | Every mm subcommand and flag; files, tools, env, exits; the six `confirm()` calls and what `MM_YES` approves |
