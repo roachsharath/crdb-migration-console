@@ -10,3 +10,4 @@ recipes/*.log
 /fetch-*.log
 /verify-*.log
 dist/
+reference/
