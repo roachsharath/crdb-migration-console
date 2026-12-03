@@ -67,6 +67,7 @@ No real credential was found in either repo's files or history.
 | S15 | Info | The scratch CockroachDB inside the app image is an insecure single node on `127.0.0.1:26300`; any process in the container can use it as root | `server.py:310-348` | [read] |
 | S16 | Info | AI, when enabled, sends SQL statements, converted DDL and questions to the provider, with data-like strings masked; it is logged in `logs/assistant.jsonl` | `DEPLOY.md:161-177` | [read]; masking code not reviewed [unknown] |
 | S17 | Info | No dependency pinning: `pip install oracledb "psycopg[binary]" pyyaml` and the base images are unpinned (except the MOLT and cockroach tags) | `Containerfile.app:27-28`; `Containerfile:21-31` | [read] |
+| S18 | Medium | `tools/deploy.sh` puts `GHCR_TOKEN` and `MM_ADMIN_PASSWORD` into the VM's cloud-init user data, which anyone who can describe the instance can read; the script says so itself. `--ship-image` avoids the token but not the admin password | `tools/deploy.sh:23`; `tools/cloud-init.yaml:17-19,31,39` (placeholders `__GHCR_TOKEN__`, `__MM_ADMIN_PASSWORD__` substituted at deploy) | [read]; [history b6d9ec1] |
 
 ## 4. What is done well
 
