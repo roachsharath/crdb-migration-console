@@ -5,9 +5,12 @@ risks a new maintainer should act on first.
 
 - Date: 2026-12-02
 - Sources read: the 14 documents below, which list their own sources.
-- Not read: secret files (brief rule 3); documents not in `reference/` (STRATA-00, -02, -04, -13, -15 to -19, the
-  Executor Service Contract and OpenAPI file, the Tool Proposal and Migration Offering documents, weekly pages, the
-  Slack thread, the Confluence walkthrough, PR #8 details).
+- Updated 2026-12-03 after the Strata documents and the KT agenda were added to `reference/`: KT-AGENDA-CROSSWALK
+  is new; STRATA-INTEGRATION-NOTES section 4 and DISCREPANCIES D31-D33 were added.
+- Not read: secret files (brief rule 3). The Strata documents were searched for migration-console references, and
+  only the KT agenda, STRATA-14, -17, -20 and STRATA-02 s11 were read in full. Still missing: the Tool Proposal,
+  weekly pages, the Slack thread, the Confluence walkthrough, PR #8 details. Empty tables in the exports: the KT
+  agenda (s3, s4, s5, s11) and STRATA-20 s16.
 - Conventions: see QUESTIONS-FOR-KT.md. Repo A = cockroachlabs/migration-console (history, tags). Repo B =
   roachsharath/crdb-migration-console (squashed public copy, identical code). These files live in B on branch
   `docs/handover`, not pushed.
@@ -17,6 +20,7 @@ risks a new maintainer should act on first.
 | File | One line |
 |---|---|
 | [QUESTIONS-FOR-KT.md](QUESTIONS-FOR-KT.md) | 60 questions for the knowledge-transfer session, most important first, plus the labelling conventions |
+| [KT-AGENDA-CROSSWALK.md](KT-AGENDA-CROSSWALK.md) | Each question in the 2026-12-04 KT agenda: what these documents already answer, and what to ask live |
 | [ASSET-INVENTORY.md](ASSET-INVENTORY.md) | Repos, registries, images, cloud resources, hosts, secrets by name, credential files by path, people |
 | [HISTORY.md](HISTORY.md) | Timeline, tags, authors, churn, significant changes, fragile areas, A vs B divergence, security history |
 | [MM-COMMANDS.md](MM-COMMANDS.md) | Every mm subcommand and flag; files, tools, env, exits; the six `confirm()` calls and what `MM_YES` approves |
@@ -52,4 +56,5 @@ Ranked by this author's judgement of likelihood times impact [inferred]; each ro
 
 - The ranking above, especially whether risk 3 (ownership) should come first given the timing of the transfer.
 - The answers to the "ask these first" list in QUESTIONS-FOR-KT.md (Q1-Q8, Q16-Q20, Q36, Q40, Q59).
-- Which documents missing from `reference/` should be added for a second pass (listed under "Not read" above).
+- Fresh exports (or PDFs) of the KT agenda and STRATA-20 s16, whose tables are empty in the current files.
+- Whether integration stays outside this repository (STRATA-INTEGRATION-NOTES s4; DISCREPANCIES D33).
