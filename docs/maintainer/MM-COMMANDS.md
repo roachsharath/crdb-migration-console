@@ -5,7 +5,7 @@ external tools, environment variables, exit paths and background processes. Also
 what `MM_YES=1` approves.
 
 - Date: 2026-12-02
-- Sources read: `bin/mm` in full (2,330 lines; identical in A and B), plus `blueprint/blueprint.py` lines 24-30 and
+- Sources read: `bin/mm` in full (2,275 lines; identical in A and B), plus `blueprint/blueprint.py` lines 24-30 and
   86-107 for the gate that `phase()` relies on. The console call sites that set `MM_YES`: `tools/console/server.py:1215-1236`
   and `tools/console/index.html:405-547`.
 - Not read: the scripts mm calls (`collectors/oracle/collect.sh`, `assess/*.py`, `convert/oracle_convert.py`,
@@ -19,14 +19,14 @@ what `MM_YES=1` approves.
 |---|---|---|
 | Workspace | `~/migrations/<name>` (or `MM_WORKSPACES/<name>`) for `start`. Otherwise `MM_WORKSPACE`, else the current directory if it holds `blueprint.yaml`, else the path in `~/.mm-current` | `bin/mm:91-101` [read] |
 | Connections | Read from the environment first, then `<ws>/.mm.env` (only `MM_*` keys, only if not already set and non-empty). `env_line()` strips inline comments | `bin/mm:104-123` [read] |
-| Before any command except `start` and `doctor` | Resolve the workspace, load `.mm.env`, create `logs/` | `bin/mm:2320-2321` [read] |
+| Before any command except `start` and `doctor` | Resolve the workspace, load `.mm.env`, create `logs/` | `bin/mm:2266-2267` [read] |
 | Gate | `gate(ws, name)` refuses (exit 1) when any earlier phase is not `done`, then marks the phase `in-progress`. `phase()` calls `blueprint.py set-phase`, which also refuses `in-progress`/`done` while an earlier phase is not done unless `--override` is given. mm never passes `--override` | `bin/mm:148-164`; `blueprint/blueprint.py:92-93` [read] |
 | Tool execution | `run()` runs tools natively (`MM_NATIVE=1` or `MM_IN_TOOLBOX=1`) or in `podman/docker run --rm -i -v <ws>:<ws> mm-toolbox:latest`. It mounts this checkout at `/opt/mm:ro`, uses host networking on Linux, and adds `--arch amd64` on podman or ARM | `bin/mm:209-245` [read] |
 | Logging | Commands and output are appended to the step log with `redact()`, which masks URL userinfo passwords and `user/pass@` forms only | `bin/mm:205-206,238-240` [read] |
 | Oracle SQL | `sqlplus()` runs `bin/osql` (thin mode) natively, locally if python-oracledb is importable, or in the toolbox. `MM_SQLPLUS=sqlplus` switches to SQL*Plus. Any `ORA-`, `SP2-` or `DPY-` line exits 1 | `bin/mm:396-439` [read] |
 | CockroachDB SQL | `crdb()` runs `cockroach sql --url $MM_TARGET_URL --format=tsv -e/-f` | `bin/mm:442-445` [read] |
 | Timestamps | `ts()` is local time `YYYYmmdd-HHMMSS` with no timezone | `bin/mm:167-168` [read] |
-| Exit codes | 0 on success. 1 from every `die()` (errors, locked gates, "needs confirmation", "interrupted" on Ctrl-C) and from the explicit `sys.exit(1)` in `convert` (`:708`) and `cutover` (`:1492`). 2 from argparse usage errors [inferred: argparse default]. No other codes | `bin/mm:78,2325-2330` [read] |
+| Exit codes | 0 on success. 1 from every `die()` (errors, locked gates, "needs confirmation", "interrupted" on Ctrl-C) and from the explicit `sys.exit(1)` in `convert` (`:708`) and `cutover` (`:1492`). 2 from argparse usage errors [inferred: argparse default]. No other codes | `bin/mm:78,2271-2275` [read] |
 | Machine-readable output | Only `mm size --json` and `mm scn check --json`. `mm status` has no JSON mode | `bin/mm:644-645,1197-1198,1909-1916` [read] |
 
 ## 2. The confirm() function and MM_YES
@@ -130,7 +130,7 @@ Credentials passed as command-line arguments (MOLT, Replicator, `cockroach --url
 
 | Claim | Result |
 |---|---|
-| Command list (start ... auto) | Confirmed: every listed command exists in `main()` (`:2214-2318`) [read]. Hidden flags not in the docstring: `size --files-only`, `failback --before-cutover` [read] |
+| Command list (start ... auto) | Confirmed: every listed command exists in `main()` (`:2214-2268`) [read]. Hidden flags not in the docstring: `size --files-only`, `failback --before-cutover` [read] |
 | "MM_YES=1 answers yes to every confirmation; without a terminal and without MM_YES it stops with 'needs confirmation'" | Confirmed (`:81-87`) [read] |
 | Cutover "asks before each step" (STRATA-14 section 2) | **Not true of the code**: one confirmation (`:1431`). See DISCREPANCIES |
 | "mm CLI is validated end to end for Oracle only" | `start` hard-codes `--engine oracle` and every phase uses Oracle SQL (`:501`, `:716-722`) [read]. Validation evidence is outside the code (`A:lab/oracle/E2E-v0.3.md`) |
