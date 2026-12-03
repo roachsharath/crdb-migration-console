@@ -10,8 +10,10 @@ timestamps, interactive commands, `--json`, exit codes, token-authenticated exte
   `blueprint/blueprint.schema.yaml` (top-level, `decisions`, `status`); `bin/mm` (`confirm`, `gate`, `phase`,
   `cmd_start`, `cmd_decide`, `main`, every `confirm()` caller); `tools/console/server.py:565-590,1399-1489,2036-2048`;
   `assess/report_html.py:115-136`; API-ROUTES, MM-COMMANDS and STATE-FILES of this set.
-- Not read: the Executor Service Contract and its OpenAPI file, STRATA-02, -04, -13, -16, -17, -18, -19 (not in
-  `reference/`), so contract operation names are taken from STRATA-14 only.
+- Added 2026-12-03 (section 4): STRATA-02 s11 (renderers), STRATA-17, STRATA-18 (D-20 update), STRATA-20 in full
+  (text exports of the copies added to `reference/` on 2026-12-03).
+- Not read in full: the Executor Service Contract and its OpenAPI file, STRATA-04, -13, -16, -19 (searched for
+  migration-console references only). Contract operation names are taken from STRATA-14 and STRATA-20 s7.
 - Conventions: see QUESTIONS-FOR-KT.md.
 
 ## 1. Claims checked
@@ -57,10 +59,53 @@ timestamps, interactive commands, `--json`, exit codes, token-authenticated exte
 - **Decisions.** Strata decisions must be turned into `mm decide` and command flags; writing them into `decisions` alone has no effect on execution (row 16).
 - **Console-first (STRATA-20).** A Strata extension in the console inherits session auth and the job runner (`start_job`), and `confirmed=True` sets `MM_YES=1` for the whole command (`server.py:1229-1230`), which is the G2 behaviour STRATA-14 rejects for cutover.
 
+## 4. Integrating from outside this repository, with no code change here
+
+The owner's direction on 2026-12-03 is that integration happens outside this repository and, if possible, needs no
+change here. STRATA-18 (D-20) and STRATA-20 s7 and s15 still place Level 1.5 and Level 2 *inside* this repository
+as `ext/strata.py`, so those documents and this direction disagree [read]. This section lists what an external tool
+can rely on today.
+
+**Works as is (Level 1 file flow and an external shim)** [read unless marked]:
+
+| Need | How, without changing this repo | Evidence |
+|---|---|---|
+| Create a migration from a Strata plan | `blueprint.py init`, then `set` per key, or `import-intake` with an `intake.yaml` | section 2; `blueprint.py:109-121,170-177` |
+| Pin evidence to a plan | Write `metadata.strata`; it round-trips and nothing validates it | section 2 |
+| Read progress | Diff `status[]` in `blueprint.yaml`; read `mm-state.json` for path, SCN, verify and cutover facts | rows 5, 15; STATE-FILES s3 |
+| Gate a step on a Strata decision | Run the mm command without a terminal and without `MM_YES`. At a prompt it exits 1 with `needs confirmation: <question>` on stderr. After approval, rerun with `MM_YES=1` | `bin/mm:81-87` |
+| Tell outcomes apart | Exit code 0 or 1, then the stderr text: `is locked:`, `needs confirmation:`, `interrupted` | section 2 "Exit codes" |
+| Machine-readable sizing and SCN | `mm size --json`, `mm scn check --json` | section 2 |
+| Assessment identity (STRATA-19 asks this repo to add `assess_version`, `rules_sha`, `collector_version`, `generated_at`) | Compute outside: the commit or image tag that ran, sha256 of `assess/rules.yaml`. `collector-output.json` already carries collector identity per STRATA-19 s2 | [inferred] |
+
+**Constraints the external tool must handle** [read]:
+
+1. **Decisions do not drive mm.** The path comes from `mm decide offline|online`, which writes `mm-state.json`. A rendered `decisions` block is documentation only. The tool must call `mm decide` (row 16).
+2. **Connection names are fixed.** mm reads only `MM_SOURCE_URL`, `MM_TARGET_URL`, `MM_SOURCE_CDB_URL`, `MM_COLLECT_URL`, `MM_FAILBACK_URL` and `MM_APP_SOURCE_URL` from the environment or `.mm.env`. It never reads `execution_config` (`grep` finds no use in `bin/mm`). The STRATA-02 s11 renderer's mapping of `secret_ref` to `url_env` therefore has no effect on execution. The operator must supply these exact names (DISCREPANCIES D31).
+3. **Downtime key.** `import-intake` reads `downtime_tolerance`. The renderer should write that key, not `downtime_tolerance_min` (D25).
+4. **Render needs the full skeleton.** A missing key raises `KeyError` on the next `set` or `set-phase` (section 2).
+5. **Validation.** STRATA-02 s11 and STRATA-17 s10 validate rendered and returned files against `blueprint.schema.yaml`. That file is a template, not a validator. A blueprint that mm has run contains `decisions.D1_downtime`, which is not in the schema. A strict validator would reject real evidence files (D24, D32).
+6. **Approval granularity.** A rerun with `MM_YES=1` answers every prompt in that command. Cutover has one prompt, at step 1, so one approval covers the whole cut-over (row 8). `load` can ask twice (`bin/mm:995,1001`). STRATA-14 s8 "never G2 for cutover" cannot be met without change C1.
+7. **No approver in evidence.** mm records no person and timestamps are local to the minute (rows 4-5). Approver identity must come from Strata's own records.
+8. **Concurrent reads.** Writes of `blueprint.yaml` and `mm-state.json` are not atomic on master. An external reader can see a truncated file during a write and should retry on a parse error (STATE-FILES s2; Q34).
+
+**Would need a change in this repository** [read]:
+
+| Item | Why | Evidence |
+|---|---|---|
+| Level 1.5 and Level 2 as console extensions (STRATA-20 s7) | They are new files under `tools/console/ext/`: code in this repo, even if the core is untouched | STRATA-20 s7, s15 |
+| A token-authenticated contract API inside the console | `route()` requires a session before any extension handler runs; this needs a core change | section 2 |
+| Per-question approval (C1), `blueprint.py apply` (C2), `status --json` with ISO timestamps (C3), distinct exit codes (C4) | Not present; each has the external workaround above except C1 | STRATA-14 s11 |
+| `metadata.strata` in the schema (C5) | Documentation only; not needed for function | section 2 |
+
+A separate shim process next to mm (STRATA-14 s5, the fallback in STRATA-20 s7.1) is the option that matches the
+owner's direction. It can use everything in the first table, and it accepts constraints 1-8 [inferred].
+
 ## Needs confirmation from KT
 
 - Whether adding question ids to `confirm()` (STRATA-14 C1) and distinct exit codes (C4) is acceptable to the code owner.
 - Whether `mm decide` should write `D1_downtime_tolerance` and `D2_transfer_path` instead of `D1_downtime`.
 - Whether mm should ever read `decisions` or waves from the Blueprint, or the Blueprint stays documentation plus status.
 - Whether a token-authenticated route for services may be added to the core (`H.user()`), and who approves it.
-- The Executor Service Contract and OpenAPI file are needed to map operations precisely (not in `reference/`).
+- Whether Level 1.5 and Level 2 stay out of this repository (owner direction 2026-12-03) and STRATA-18 and STRATA-20 are updated to match.
+- A read of the Executor Service Contract and OpenAPI file against section 4, to map each operation to an mm command or file.
