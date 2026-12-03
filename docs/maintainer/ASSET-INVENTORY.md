@@ -64,7 +64,7 @@ who probably owns it and the risk if that owner leaves. No secret values appear 
 | Azure resources created by `deploy.sh azure` (resource group `<name>-rg`, Standard_D4s_v5 VM, NSG) | `tools/deploy.sh:181-198` | Same, in Azure | Whoever ran it [unknown] | Medium |
 | AWS SSM public parameter for the Ubuntu 24.04 AMI | `tools/deploy.sh:105` | AMI lookup | AWS/Canonical | None |
 | SQL Server lab EC2 instance, AWS account, SSO profile | `A:origin/sqlserver-source:docs/superpowers/specs/2026-11-20-sqlserver-source-context.md:60` (values not copied) [history 7cc2e73] | SQL Server lab and tests (unmerged branch) | Sai [inferred from authorship] | Medium (Q11) |
-| CockroachDB Cloud organisation used to test generated `ccloud` commands | [history 63ba602]: "Both generated commands were tested against CockroachDB Cloud" (an Advanced 3-node cluster and a Standard cluster) | Validating sizing hand-off commands | [unknown] | Medium: test clusters may still be running and billing [inferred] |
+| CockroachDB Cloud organisation used to test generated `ccloud` commands | [history 63ba602]: "Both generated commands were tested against CockroachDB Cloud" (an Advanced 3-node cluster and a Standard cluster) | Validating sizing hand-off commands | [unknown] | Medium: test clusters may still be running and billing [inferred] (Q60) |
 | Aurora PostgreSQL reference cluster "kampilis-apg" | [history d67f4ee] | PostgreSQL to CockroachDB Cloud reference run | Sharath [inferred from name] | Low to medium: unknown whether it still exists |
 
 ## 4. Hosts, domains and external URLs
@@ -136,7 +136,7 @@ by mm, according to `bin/mm:32-34` [read]):
 
 | Item | Where referenced | Used for | Probable owner | Risk if owner leaves |
 |---|---|---|---|---|
-| No LICENSE file in either repo | Root of A and B [read] | B is described as a public release [history B:91cf034] | [unknown] | Medium: unclear terms for a public repo (Q15; new question in HISTORY) |
+| No LICENSE file in either repo | Root of A and B [read] | B is described as a public release [history B:91cf034] | [unknown] | Medium: unclear terms for a public repo (Q59) |
 | Oracle Instant Client (Basic + SQL*Plus) downloaded at build | `tools/container/Containerfile:20,25-26`; warnings `tools/package.sh:8`, `DEPLOY.md:118`, `PLAN-docker-sizing-scn.md:52` | Toolbox image; shipped to customers by `package.sh --with-image` | Oracle licence; Legal review [unknown] | Medium (Q15) |
 | Oracle Instant Client 21 Basic Light libraries copied from the MOLT image | `tools/container/Containerfile.app:4,37-42` | App image (public in B) | MOLT team / Oracle terms | Medium [inferred] |
 | Oracle Diagnostics Pack (AWR) | `collectors/oracle/collect.sh:5,63-65` | Optional AWR sections run only when `MM_ORACLE_AWR=1` | Customer's licence | Low: opt-in |

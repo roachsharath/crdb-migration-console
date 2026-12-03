@@ -124,9 +124,11 @@ it and carries an evidence label.
 | Q56 | What is Sai's ongoing scope: SQL Server branch owner, PL/SQL converter, second maintainer? | Sai authored 19 commits across all refs [history]; STRATA-20 section 11 |
 | Q57 | Most commits carry a `roachdev-claude` co-author. Are prompts, session notes or a CLAUDE.md that explain intent kept anywhere? | Trailers on 47 of the 61 commits on A master [history] |
 | Q58 | Is there history from before 2026-11-03? The snapshot commit "brings the untracked product under version control", so the earlier development of `bin/mm` and the console (and the order of the workarounds) is not in git. | [history 87b502a]; gap 2026-09-24 to 2026-11-03 |
+| Q59 | Neither repo has a LICENSE file, yet B is described as a public release. What licence is intended, and who decides? | Root of A and B [read]; [history B:91cf034] |
+| Q60 | In which CockroachDB Cloud organisation were the generated `ccloud` commands tested? Are those clusters (an Advanced 3-node and a Standard cluster) deleted? | [history 63ba602] |
 
 ## Needs confirmation from KT
 
-- Every question above is open. The ones whose answers change what the maintainer does first are Q1 to Q8, Q16 to Q20, Q36 and Q40.
+- Every question above is open. The ones whose answers change what the maintainer does first are Q1 to Q8, Q16 to Q20, Q36, Q40 and Q59.
 - Confirm that the A and B labelling convention (and the decision not to copy A-only identifiers into B) is acceptable.
   B is public and these docs are committed in B.
