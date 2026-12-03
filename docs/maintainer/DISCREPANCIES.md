@@ -4,11 +4,11 @@ Purpose: every place where a document (in the repos, in `reference/`, or the han
 code, where two documents disagree with each other, and every difference between repo A and repo B. Each row says
 which side is right according to the code, or [unknown].
 
-- Date: 2026-12-02
+- Date: 2026-12-02 (D31-D33 and B1 updated 2026-12-03)
 - Sources: the other files in `docs/maintainer/` (each row cites the underlying file:line); `reference/HANDOVER-BRIEF.md`;
   STRATA-14 and STRATA-20 text exports; `diff -rq` of A `master` and B `main` working trees (excluding `.git`,
   `reference/`, `docs/maintainer/`), with per-file diffs read after masking account numbers, domains and ids.
-- Not read: documents missing from `reference/` (see README).
+- Not read: the Executor Service Contract and its OpenAPI file in full (see README).
 - Conventions: see QUESTIONS-FOR-KT.md. "Code says" is what runs today.
 
 ## 1. Documents vs code
@@ -45,12 +45,15 @@ which side is right according to the code, or [unknown].
 | D28 | `assess/e2e/*/assessment.{md,json}` golden outputs | Current `assess.py` output differs (sizing and rule text) | Code; goldens stale | TESTS-BASELINE s3.4 |
 | D29 | `image.yml:2` tags `:sha-<short>` | `MM_VERSION` inside the image is `sha-<full sha>` for branch builds, so the console shows a different string than the tag | Both; cosmetic | `image.yml:45,56` |
 | D30 | STRATA-14 s16 asks if `mm doctor` is read-only, implying a preflight without connections | `doctor` connects to Oracle and CockroachDB when URLs are set | Code | `bin/mm:2169-2211` |
+| D31 | STRATA-02 s11: the Blueprint renderer maps endpoints to `execution_config` `url_env` names, and `secret_ref env:` maps to `url_env` | mm never reads `execution_config`; it reads the fixed names `MM_SOURCE_URL`, `MM_TARGET_URL`, `MM_SOURCE_CDB_URL`, `MM_COLLECT_URL`, `MM_FAILBACK_URL`, `MM_APP_SOURCE_URL`. The schema defaults (`TARGET_URL`, `SOURCE_URL`) also differ from the names `blueprint.py init` writes (`MM_TARGET_URL`, `MM_SOURCE_URL`) | Code | `bin/mm` (no `execution_config` use); `schema.yaml:261,263`; `blueprint.py:70-71` |
+| D32 | STRATA-02 s11, STRATA-17 s10: validate rendered and returned `blueprint.yaml` against `blueprint.schema.yaml` | The schema file is a template with defaults, not a validator, and no validator exists. Files mm has run contain `decisions.D1_downtime` (D24), which a strict validator would reject | Code; Strata needs its own tolerant validator [inferred] | `blueprint.py:32-40`; `bin/mm:655` |
+| D33 | STRATA-18 (D-20 update) and STRATA-20 s7, s15: Level 1.5 and Level 2 are console extensions built in this repository | Owner direction of 2026-12-03: integration happens outside this repository, ideally with no code change here | Direction is newer; the documents need updating | STRATA-INTEGRATION-NOTES s4 |
 
 ## 2. The handover brief vs what was found
 
 | # | Brief says | Found | Evidence |
 |---|---|---|---|
-| B1 | "Known from a file-hash comparison on 2026-12-03" | That date is after the brief's own date and today (2026-12-02) | `reference/HANDOVER-BRIEF.md:17` |
+| B1 | "Known from a file-hash comparison on 2026-12-03" | That date is later than the date the brief and these documents carry (2026-12-02), and the brief file was last modified on 2026-12-02. Re-checked on 2026-12-03: the A vs B differences in section 3 still hold | `reference/HANDOVER-BRIEF.md:17` |
 | B2 | Differences listed: README, DEPLOY, ORACLE-QUICKSTART, PLAN-docker-sizing-scn, .env.example, compose.yaml, Containerfile.app, deploy and aws-demo scripts, image.yml, SKILL.md, collectors/README.md, EXAMPLE-blueprint-postgres.md, "assess/e2e fixtures" | Confirmed, plus `.gitignore` (B's `reference/` line). "assess/e2e fixtures" is one file: `assess/e2e/postgresql/collector-output.json`. Two A-only docs confirmed | section 3 |
 | B3 | "All code files are identical" | Confirmed for Python, shell logic and SQL; the shell scripts and `Containerfile.app` differ only in defaults, comments and the key path | section 3 |
 
