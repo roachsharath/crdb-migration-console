@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use or build on this software, please credit it as below."
+title: "CockroachDB Migration Console"
+abstract: "One-click, phase-gated migration to CockroachDB: the mm command line and a web console on top of MOLT Fetch, MOLT Verify and MOLT Replicator."
+authors:
+  - family-names: Kampili
+    given-names: Sharath
+    alias: roachsharath
+version: 1.0.0
+date-released: 2026-12-04
+repository-code: "https://github.com/roachsharath/crdb-migration-console"
+type: software

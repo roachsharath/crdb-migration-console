@@ -11,7 +11,7 @@ It needs Docker and nothing else on the machine: no Python, no host tools, no Do
 (see [Oracle connections](#oracle-connections-no-oracle-client)). All state lives in the `/data` volume.
 
 ```
-docker run -d --name mm -p 127.0.0.1:8790:8790 -v mm-data:/data ghcr.io/roachsharath/crdb-migration-console:latest
+docker run -d --name mm -p 127.0.0.1:8790:8790 -v mm-data:/data ghcr.io/roachsharath/crdb-migration-console:v1.0.0
 ```
 
 Open http://localhost:8790. The first visit asks you to **create the administrator** (or pass
@@ -41,7 +41,7 @@ Every day use:
 ```
 docker exec -it mm mm doctor                    # the command line, same /data (cd /data/migrations/<task> first for one task)
 docker logs -f mm                               # console log
-docker pull ghcr.io/roachsharath/crdb-migration-console:latest && docker rm -f mm && docker run ...   # upgrade; data stays in mm-data
+docker pull ghcr.io/roachsharath/crdb-migration-console:v1.0.0 && docker rm -f mm && docker run ...   # upgrade; data stays in mm-data
 docker run --rm -v mm-data:/data -v "$PWD":/backup ubuntu tar czf /backup/mm-data.tgz -C / data   # backup
 ```
 
