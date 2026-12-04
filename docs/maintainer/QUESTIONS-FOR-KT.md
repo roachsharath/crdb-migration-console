@@ -136,6 +136,8 @@ it and carries an evidence label.
 | Q63 | What does "blocker" mean in the diagnostic: "MOLT alone can't" or "the Method can't"? R-ORA-041 rates object-type tables blocker / manual, yet mm side-loads them and cut-over matches. | `assess/rules.yaml:567` [read]; `bin/mm:829,1040` [read]; lab assessment [ran] |
 | Q64 | Was `e2e-source.sh <task> xe21` (21c XE) run after the DATE fixes, and where are the results? | `lab/oracle/e2e-source.sh:1-10` [read]; KNOWN-ISSUES KT question 2 |
 | Q65 | What are the Acme Shop sample app's `appverify` results, and what write rate does the heavy workload produce? | `lab/oracle/sample-app/README.md` [read]; `lab/oracle/sql/06_heavy_workload.sql` [unknown rate] |
+| Q66 | Which artifact is the supported customer path: the app image or the `package.sh` bundle with the toolbox (DEPLOY.md "Option A, recommended")? How does the app image reach a site without internet, given `--with-image` saves only `mm-toolbox`? | `tools/package.sh:23-25` [read]; CUSTOMER-DEPLOYMENT s1 |
+| Q67 | Was failback ever run against a remote CockroachDB cluster (the changefeed must reach the host inbound), and do webhook changefeeds need a licence on the target versions? | `bin/mm:1572-1579, 1805-1806` [read]; [unknown] |
 
 ## Needs confirmation from KT
 

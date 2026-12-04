@@ -19,10 +19,11 @@ risks a new maintainer should act on first.
 
 | File | One line |
 |---|---|
-| [QUESTIONS-FOR-KT.md](QUESTIONS-FOR-KT.md) | 65 questions for the knowledge-transfer session, most important first, plus the labelling conventions |
+| [QUESTIONS-FOR-KT.md](QUESTIONS-FOR-KT.md) | 67 questions for the knowledge-transfer session, most important first, plus the labelling conventions |
 | [KT-AGENDA-CROSSWALK.md](KT-AGENDA-CROSSWALK.md) | Each question in the 2026-12-04 KT agenda: what these documents already answer, and what to ask live |
 | [LAB-WALKTHROUGH.md](LAB-WALKTHROUGH.md) | Demo script for one end-to-end migration in the console against the compose lab (not yet dry-run) |
 | [COVERAGE-PLAN.md](COVERAGE-PLAN.md) | What is proven to migrate (coverage matrix for Oracle features), gaps found, and a proposed test corpus |
+| [CUSTOMER-DEPLOYMENT.md](CUSTOMER-DEPLOYMENT.md) | Prerequisites for running inside a customer network (host, image delivery, ports, Oracle and CockroachDB privileges) and a plan to simulate one |
 | [ASSET-INVENTORY.md](ASSET-INVENTORY.md) | Repos, registries, images, cloud resources, hosts, secrets by name, credential files by path, people |
 | [HISTORY.md](HISTORY.md) | Timeline, tags, authors, churn, significant changes, fragile areas, A vs B divergence, security history |
 | [MM-COMMANDS.md](MM-COMMANDS.md) | Every mm subcommand and flag; files, tools, env, exits; the six `confirm()` calls and what `MM_YES` approves |
@@ -35,7 +36,7 @@ risks a new maintainer should act on first.
 | [SECURITY-REVIEW.md](SECURITY-REVIEW.md) | Credential scan (no real secrets in files or history), runtime credential stores, 18 findings by severity |
 | [KNOWN-ISSUES.md](KNOWN-ISSUES.md) | No TODO markers; documented limits; v0.3 E2E fixed and open items; code behaviour found during the handover |
 | [STRATA-INTEGRATION-NOTES.md](STRATA-INTEGRATION-NOTES.md) | STRATA-14 claims checked; interactivity, JSON, exit codes, token APIs, import requirements, `metadata.strata` |
-| [DISCREPANCIES.md](DISCREPANCIES.md) | 30 doc-vs-code mismatches, 3 brief corrections, every A vs B file difference |
+| [DISCREPANCIES.md](DISCREPANCIES.md) | 33 doc-vs-code mismatches, 3 brief corrections, every A vs B file difference |
 
 ## Top 10 risks
 
