@@ -1,7 +1,7 @@
 # CockroachDB Migration Console
 
-Created by **Sharath Kampili** ([@roachsharath](https://github.com/roachsharath)). Maintained by Lee Long and
-SaiKiran Kshatriya. Current release: **v1.0.0**.
+Created by **Sharath Kampili** ([@roachsharath](https://github.com/roachsharath)). Maintained by **Lee Long** ([@roachlong](https://github.com/roachlong)) and
+**SaiKiran Kshatriya** ([@saikirankshatriyacrdb](https://github.com/saikirankshatriyacrdb)). Current release: **v1.0.0**.
 
 One-click, phase-gated migration to CockroachDB from **Oracle, PostgreSQL, MySQL, SQL Server**, or another
 CockroachDB cluster, for any target deployment (self-hosted, Cloud Advanced/Dedicated, Standard, Basic).
