@@ -57,6 +57,44 @@ Containers on the instance: `mm` (the console, data in the Docker volume `mm-dat
    - **PortForward** (private mode): run it on a laptop with the AWS CLI and Session Manager plugin, then open
      `https://localhost:8443`.
 
+## What runs on the instance
+
+Nothing is downloaded from GitHub. The setup script is inside the template (`Instance > UserData`) and runs once on
+first boot, as root. [`ec2-setup.sh`](ec2-setup.sh) is the same script with comments, for review or for a manual
+install on any Ubuntu 24.04 amd64 host (`sudo MM_DOMAIN=... MM_ACCESS=... bash ec2-setup.sh`). In order, it:
+
+1. Waits for outbound internet (the Elastic IP is attached a few seconds after boot).
+2. Installs `docker.io`, `curl` and `unzip` from Ubuntu's package servers and starts Docker.
+3. Reads the private IP and region from the instance metadata service (IMDSv2).
+4. Picks the HTTPS name: your domain, `<elastic-ip>.sslip.io`, or the private IP.
+5. If an admin user was given: installs the AWS CLI and reads the admin password from Secrets Manager.
+6. Pulls the console image and runs it as container `mm` (data in volume `mm-data`, restarts on reboot).
+7. Writes `/opt/mm/Caddyfile` and runs Caddy (`caddy:2`) on 80/443 in front of the console.
+8. Waits for the console's health check and signals CloudFormation (success or failure).
+
+Downloads: Ubuntu packages, the AWS CLI (`awscli.amazonaws.com`, only with an admin user), the console image
+(`ghcr.io`) and `caddy:2` (Docker Hub). Log: `/var/log/mm-setup.log`. URL: `/opt/mm/URL`.
+
+### Useful commands on the instance (Session Manager or SSH, then `sudo -i`)
+
+```bash
+cat /opt/mm/URL                                   # the console URL
+tail -50 /var/log/mm-setup.log                    # what setup did
+docker ps                                         # mm and caddy should be Up
+docker logs --tail 50 mm                          # console log
+docker logs --tail 50 caddy                       # certificate and HTTPS log
+docker exec mm curl -s http://127.0.0.1:8790/api/health
+docker volume inspect mm-data                     # where the console data lives
+```
+
+Upgrade to a new release (data stays in `mm-data`):
+
+```bash
+docker pull ghcr.io/roachsharath/crdb-migration-console:<new tag>
+docker rm -f mm && docker run -d --name mm --network mm --restart unless-stopped -v mm-data:/data \
+  -e MM_CONSOLE_SECURE_COOKIE=1 ghcr.io/roachsharath/crdb-migration-console:<new tag>
+```
+
 ## Day 2
 
 - **Upgrade:** in Session Manager, `sudo docker pull <new tag>`, then re-create the `mm` container with the same
