@@ -153,6 +153,9 @@ No real credential literal was seen in the files read [read].
 | Failback turns on `kv.rangefeed.enabled` and never reverts it | STATE-FILES section 6 |
 | Credentials on command lines; narrow redaction; console auth gaps | SECURITY-REVIEW section 3 |
 | Two Oracle-client strategies in the two images; docs that disagree with code | CAPABILITY-LEDGER F3; DISCREPANCIES |
+| Rule R-ORA-045 does not fire on `TIMESTAMP(6) WITH LOCAL TIME ZONE` (substring match on the type) [ran 2026-12-04] | COVERAGE-PLAN section 4.2; `assess/assess.py:58-60` |
+| No preflight for RAW on 19c with the online path (F17); detected only at `replicate status` | COVERAGE-PLAN section 4.1; `bin/mm:1301` |
+| The compose lab in a 6 GB podman machine: Oracle server processes killed by the out-of-memory killer during Convert, seen as DPY-4011; 10 GB worked [ran 2026-12-03] | COVERAGE-PLAN section 5.2 |
 
 ## Needs confirmation from KT
 

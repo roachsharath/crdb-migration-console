@@ -127,6 +127,16 @@ it and carries an evidence label.
 | Q59 | Neither repo has a LICENSE file, yet B is described as a public release. What licence is intended, and who decides? | Root of A and B [read]; [history B:91cf034] |
 | Q60 | In which CockroachDB Cloud organisation were the generated `ccloud` commands tested? Are those clusters (an Advanced 3-node and a Standard cluster) deleted? | [history 63ba602] |
 
+## 7. Coverage and proof
+
+| # | Question | Evidence |
+|---|---|---|
+| Q61 | Which customer schema shapes did you expect to break the Method, and were any tried beyond the lab APP schema and the Acme estate? | COVERAGE-PLAN s2, s4.4 [inferred] |
+| Q62 | May a public Oracle sample schema (HR, OE, SH, CO) be stored in this repository as a test case, or must it be downloaded at test time? | COVERAGE-PLAN s5.4 case 9; licence [unknown] |
+| Q63 | What does "blocker" mean in the diagnostic: "MOLT alone can't" or "the Method can't"? R-ORA-041 rates object-type tables blocker / manual, yet mm side-loads them and cut-over matches. | `assess/rules.yaml:567` [read]; `bin/mm:829,1040` [read]; lab assessment [ran] |
+| Q64 | Was `e2e-source.sh <task> xe21` (21c XE) run after the DATE fixes, and where are the results? | `lab/oracle/e2e-source.sh:1-10` [read]; KNOWN-ISSUES KT question 2 |
+| Q65 | What are the Acme Shop sample app's `appverify` results, and what write rate does the heavy workload produce? | `lab/oracle/sample-app/README.md` [read]; `lab/oracle/sql/06_heavy_workload.sql` [unknown rate] |
+
 ## Needs confirmation from KT
 
 - Every question above is open. The ones whose answers change what the maintainer does first are Q1 to Q8, Q16 to Q20, Q36, Q40 and Q59.
