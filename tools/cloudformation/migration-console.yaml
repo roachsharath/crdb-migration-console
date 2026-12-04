@@ -1,0 +1,272 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  CockroachDB Migration Console on one EC2 instance (the app image behind Caddy HTTPS), in your own VPC.
+  Created by Sharath Kampili. Same setup as tools/deploy.sh aws, with the admin password in Secrets Manager
+  and shell access through SSM Session Manager.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: {default: Network}
+        Parameters: [VpcId, SubnetId, AccessMode, AllowedCidr, DomainName]
+      - Label: {default: Console}
+        Parameters: [ImageUri, AdminEmail]
+      - Label: {default: Instance}
+        Parameters: [InstanceType, VolumeSize, KeyName, LatestUbuntuAmi]
+    ParameterLabels:
+      VpcId: {default: VPC}
+      SubnetId: {default: Subnet (public subnet for the public modes; any subnet with outbound internet or a NAT for private)}
+      AccessMode: {default: How users reach the console}
+      AllowedCidr: {default: Who may reach the console (CIDR)}
+      DomainName: {default: Your DNS name (optional)}
+      ImageUri: {default: Console image}
+      AdminEmail: {default: Admin user name (optional)}
+      KeyName: {default: SSH key pair (optional; SSM Session Manager works without one)}
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+  AccessMode:
+    Type: String
+    Default: public-letsencrypt
+    AllowedValues: [public-letsencrypt, public-internal-ca, private]
+    Description: >-
+      public-letsencrypt: Elastic IP, trusted HTTPS certificate on <ip>.sslip.io or your domain (port 80 open to all
+      only for the Let's Encrypt challenge). public-internal-ca: Elastic IP, Caddy's own certificate (browser warning),
+      port 80 closed. private: no public IP; reach it over VPN, Direct Connect or SSM port forwarding.
+  AllowedCidr:
+    Type: String
+    AllowedPattern: '^(\d{1,3}\.){3}\d{1,3}/\d{1,2}$'
+    ConstraintDescription: a CIDR such as 203.0.113.10/32 or 10.0.0.0/16
+    Description: Only this range can open the console (port 443) and SSH. Use your IP/32, or your corporate or VPN range.
+  DomainName:
+    Type: String
+    Default: ""
+    Description: Leave empty to use <elastic-ip>.sslip.io (public modes) or the private IP (private mode). If set, point its DNS at the instance.
+  ImageUri:
+    Type: String
+    Default: ghcr.io/roachsharath/crdb-migration-console:v1.0.0
+    Description: Pin a release tag. A private registry needs the instance to be able to pull it.
+  AdminEmail:
+    Type: String
+    Default: ""
+    Description: >-
+      If set, the console admin is created at first boot with a generated password stored in Secrets Manager
+      (see the stack outputs). If empty, the first visitor creates the admin, so keep AllowedCidr narrow.
+  InstanceType:
+    Type: String
+    Default: m6i.xlarge
+    AllowedValues: [m6i.large, m6i.xlarge, m6i.2xlarge, m6i.4xlarge, m7i.large, m7i.xlarge, m7i.2xlarge, m7i.4xlarge]
+    Description: amd64 only (MOLT ships amd64 builds). m6i.xlarge = 4 vCPU / 16 GB, about three migrations at once.
+  VolumeSize:
+    Type: Number
+    Default: 100
+    MinValue: 50
+    MaxValue: 2000
+    Description: Root disk in GB (encrypted gp3). Holds the console data, workspaces and logs.
+  KeyName:
+    Type: String
+    Default: ""
+    Description: Name of an existing EC2 key pair. Leave empty to use SSM Session Manager only.
+  LatestUbuntuAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+
+Conditions:
+  IsPublic: !Not [!Equals [!Ref AccessMode, private]]
+  IsLetsEncrypt: !Equals [!Ref AccessMode, public-letsencrypt]
+  HasKey: !Not [!Equals [!Ref KeyName, ""]]
+  HasAdmin: !Not [!Equals [!Ref AdminEmail, ""]]
+  HasDomain: !Not [!Equals [!Ref DomainName, ""]]
+
+Resources:
+  AdminPassword:
+    Type: AWS::SecretsManager::Secret
+    Condition: HasAdmin
+    Properties:
+      Description: !Sub "Migration Console admin password for ${AdminEmail}"
+      GenerateSecretString:
+        PasswordLength: 24
+        ExcludePunctuation: true
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+      Policies:
+        - !If
+          - HasAdmin
+          - PolicyName: read-admin-password
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: !Ref AdminPassword
+          - !Ref AWS::NoValue
+      Tags:
+        - {Key: mm-deploy, Value: !Ref AWS::StackName}
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref InstanceRole]
+
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub "Migration Console (${AWS::StackName}): HTTPS from the allowed range only"
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: !Ref AllowedCidr, Description: console over HTTPS}
+        - !If
+          - IsLetsEncrypt
+          - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: "Let's Encrypt HTTP challenge; Caddy redirects to 443"}
+          - !Ref AWS::NoValue
+        - !If
+          - HasKey
+          - {IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: !Ref AllowedCidr, Description: SSH}
+          - !Ref AWS::NoValue
+      Tags:
+        - {Key: Name, Value: !Sub "${AWS::StackName}-console"}
+        - {Key: mm-deploy, Value: !Ref AWS::StackName}
+
+  ElasticIp:
+    Type: AWS::EC2::EIP
+    Condition: IsPublic
+    Properties:
+      Domain: vpc
+      Tags:
+        - {Key: Name, Value: !Sub "${AWS::StackName}-console"}
+        - {Key: mm-deploy, Value: !Ref AWS::StackName}
+
+  ReadyHandle:
+    Type: AWS::CloudFormation::WaitConditionHandle
+
+  Ready:
+    Type: AWS::CloudFormation::WaitCondition
+    DependsOn: Instance
+    Properties:
+      Handle: !Ref ReadyHandle
+      Timeout: "1500"
+      Count: 1
+
+  Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestUbuntuAmi
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref InstanceProfile
+      KeyName: !If [HasKey, !Ref KeyName, !Ref AWS::NoValue]
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds: [!Ref SecurityGroup]
+      MetadataOptions:
+        HttpTokens: required
+        HttpEndpoint: enabled
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs: {VolumeSize: !Ref VolumeSize, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+      Tags:
+        - {Key: Name, Value: !Sub "${AWS::StackName}-console"}
+        - {Key: mm-deploy, Value: !Ref AWS::StackName}
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            # Migration Console: Docker, the app image and Caddy. Progress: /var/log/mm-setup.log
+            exec > >(tee -a /var/log/mm-setup.log) 2>&1
+            set -uo pipefail
+            MM_IMAGE='${ImageUri}'
+            MM_DOMAIN='${DomainName}'
+            MM_ACCESS='${AccessMode}'
+            MM_PUBLIC_IP='${PublicIp}'
+            MM_ADMIN_EMAIL='${AdminEmail}'
+            MM_ADMIN_SECRET='${SecretArn}'
+            READY_URL='${ReadyHandle}'
+            signal() {   # tell CloudFormation whether the console came up
+              curl -s -X PUT -H 'Content-Type:' --data-binary \
+                "{\"Status\":\"$1\",\"Reason\":\"$2\",\"UniqueId\":\"console\",\"Data\":\"$2\"}" "$READY_URL"
+            }
+            trap 'signal FAILURE "setup failed: see /var/log/mm-setup.log on the instance"' ERR
+            set -e
+            # wait for outbound internet (an Elastic IP is attached a few seconds after boot)
+            for i in $(seq 60); do curl -fsS --max-time 5 https://ghcr.io >/dev/null 2>&1 && break; sleep 5; done
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -q && apt-get install -y -q docker.io curl unzip
+            systemctl enable --now docker
+            TOKEN=$(curl -fsS -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 300')
+            PRIVATE_IP=$(curl -fsS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/local-ipv4)
+            REGION=$(curl -fsS -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/placement/region)
+            if [ -z "$MM_DOMAIN" ]; then
+              if [ "$MM_ACCESS" = private ]; then MM_DOMAIN="$PRIVATE_IP"; else MM_DOMAIN="$MM_PUBLIC_IP.sslip.io"; fi
+            fi
+            ADMIN_PW=""
+            if [ -n "$MM_ADMIN_SECRET" ]; then
+              curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscli.zip
+              unzip -q -o /tmp/awscli.zip -d /tmp && /tmp/aws/install --update >/dev/null && rm -rf /tmp/aws /tmp/awscli.zip
+              ADMIN_PW=$(aws secretsmanager get-secret-value --region "$REGION" --secret-id "$MM_ADMIN_SECRET" --query SecretString --output text)
+            fi
+            docker pull "$MM_IMAGE"
+            docker network inspect mm >/dev/null 2>&1 || docker network create mm
+            docker rm -f mm caddy >/dev/null 2>&1 || true
+            docker run -d --name mm --network mm --restart unless-stopped -v mm-data:/data \
+              -e MM_CONSOLE_SECURE_COOKIE=1 -e MM_ADMIN_EMAIL="$MM_ADMIN_EMAIL" -e MM_ADMIN_PASSWORD="$ADMIN_PW" "$MM_IMAGE"
+            unset ADMIN_PW
+            mkdir -p /opt/mm
+            tls=""; [ "$MM_ACCESS" != public-letsencrypt ] && tls="tls internal"
+            printf '%s {\n\t%s\n\treverse_proxy mm:8790\n}\n' "$MM_DOMAIN" "$tls" > /opt/mm/Caddyfile
+            docker run -d --name caddy --network mm --restart unless-stopped -p 80:80 -p 443:443 \
+              -v caddy-data:/data -v /opt/mm/Caddyfile:/etc/caddy/Caddyfile:ro docker.io/library/caddy:2
+            echo "https://$MM_DOMAIN" > /opt/mm/URL
+            # ready when the console answers its health check inside the Docker network
+            for i in $(seq 90); do
+              if docker exec mm curl -fsS http://127.0.0.1:8790/api/health >/dev/null 2>&1; then
+                trap - ERR; signal SUCCESS "https://$MM_DOMAIN"; exit 0
+              fi
+              sleep 10
+            done
+            signal FAILURE "the console did not pass its health check in 15 minutes: see /var/log/mm-setup.log"
+          - PublicIp: !If [IsPublic, !Ref ElasticIp, ""]
+            SecretArn: !If [HasAdmin, !Ref AdminPassword, ""]
+
+  ElasticIpAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Condition: IsPublic
+    Properties:
+      AllocationId: !GetAtt ElasticIp.AllocationId
+      InstanceId: !Ref Instance
+
+Outputs:
+  ConsoleUrl:
+    Description: Open this once the stack is CREATE_COMPLETE (private mode needs VPN, Direct Connect or SSM port forwarding).
+    Value: !If
+      - IsPublic
+      - !If [HasDomain, !Sub "https://${DomainName}", !Sub "https://${ElasticIp}.sslip.io"]
+      - !If [HasDomain, !Sub "https://${DomainName}", !Sub "https://${Instance.PrivateIp}"]
+  AdminUser:
+    Condition: HasAdmin
+    Value: !Ref AdminEmail
+  AdminPasswordSecret:
+    Condition: HasAdmin
+    Description: The admin password. In Secrets Manager, open this secret and choose Retrieve secret value.
+    Value: !Ref AdminPassword
+  ShellAccess:
+    Description: A shell on the instance through SSM Session Manager (no SSH key needed).
+    Value: !Sub "https://${AWS::Region}.console.aws.amazon.com/systems-manager/session-manager/${Instance}?region=${AWS::Region}"
+  PortForward:
+    Description: For private mode from a laptop with the AWS CLI and the Session Manager plugin; then open https://localhost:8443
+    Value: !Sub "aws ssm start-session --region ${AWS::Region} --target ${Instance} --document-name AWS-StartPortForwardingSession --parameters portNumber=443,localPortNumber=8443"
+  InstanceId:
+    Value: !Ref Instance
+  SetupLog:
+    Description: If the stack fails, read this file on the instance.
+    Value: /var/log/mm-setup.log

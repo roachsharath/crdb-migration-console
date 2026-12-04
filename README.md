@@ -79,6 +79,10 @@ appears in the console as the `lab-oracle` endpoint.
 
 ## Deploy to the cloud
 
+**AWS from the console, no command line:** use the CloudFormation template in
+[`tools/cloudformation/`](tools/cloudformation/README.md). It creates the instance in your own VPC (public or
+private), stores the admin password in Secrets Manager and gives shell access through SSM Session Manager.
+
 `tools/deploy.sh` creates **one VM** in your account running the console behind HTTPS, and removes it again with
 `--destroy`. It uses the cloud's own CLI, already signed in.
 
