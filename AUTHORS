@@ -1,0 +1,13 @@
+# Authors of the CockroachDB Migration Console
+
+Original author
+  Sharath Kampili (GitHub: roachsharath)
+  Designed and built the Migration Method and Blueprint, the mm CLI, the Oracle path and its MOLT workarounds,
+  the Migration Console, the application layer, the container image and the public release.
+
+Maintainers
+  Lee Long (GitHub: roachlong)
+  SaiKiran Kshatriya (GitHub: saikirankshatriyacrdb): PL/SQL converter, SQL Server console
+
+Contributors
+  SaiKiran Kshatriya

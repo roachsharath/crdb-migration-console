@@ -11,7 +11,7 @@ name: migration-console
 
 services:
   mm:
-    image: ${MM_IMAGE:-ghcr.io/roachsharath/crdb-migration-console:latest}
+    image: ${MM_IMAGE:-ghcr.io/roachsharath/crdb-migration-console:v1.0.0}
     platform: linux/amd64
     restart: unless-stopped
     ports:

@@ -12,7 +12,7 @@
 # challenge and redirects to 443); --private-tls keeps 80 closed and uses Caddy's own CA (browser warning).
 #
 # Settings (environment):
-#   MM_IMAGE            image to run (default ghcr.io/roachsharath/crdb-migration-console:latest)
+#   MM_IMAGE            image to run (default ghcr.io/roachsharath/crdb-migration-console:v1.0.0)
 #   GHCR_USER/GHCR_TOKEN  pull credentials, only for a private image (a token with read:packages); or
 #                       --ship-image: copy your local copy of the image over SSH instead (no token on the VM)
 #   MM_DOMAIN           your own DNS name instead of <ip>.sslip.io (point it at the VM's IP)
@@ -31,7 +31,7 @@ for a in "$@"; do case "$a" in
 case "$CLOUD" in aws|gcp|azure) ;; *) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2;; esac
 
 NAME="${MM_DEPLOY_NAME:-mm-$(id -un | tr -c 'a-z0-9\n' '-' | cut -c1-20)}"
-IMAGE="${MM_IMAGE:-ghcr.io/roachsharath/crdb-migration-console:latest}"
+IMAGE="${MM_IMAGE:-ghcr.io/roachsharath/crdb-migration-console:v1.0.0}"
 SSH_KEY="${MM_SSH_KEY:-}"
 [ -n "$SSH_KEY" ] || for k in ~/.ssh/id_ed25519.pub ~/.ssh/id_rsa.pub; do [ -f "$k" ] && { SSH_KEY="$k"; break; }; done
 

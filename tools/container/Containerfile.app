@@ -4,7 +4,7 @@
 # image (Instant Client 21 Basic Lite), copied below. We download no Oracle software.
 # One command on any machine with docker:
 #
-#   docker run -d --name mm -p 8790:8790 -v mm-data:/data ghcr.io/roachsharath/crdb-migration-console:latest
+#   docker run -d --name mm -p 8790:8790 -v mm-data:/data ghcr.io/roachsharath/crdb-migration-console:v1.0.0
 #
 # then open http://localhost:8790 and create the admin. Tools run natively inside the container
 # (MM_IN_TOOLBOX=1): no Docker socket, no host paths, no host tools. All state is in /data:
@@ -41,6 +41,8 @@ RUN cd /opt/molt-oracle && ln -s libclntsh.so.21.1 libclntsh.so && ln -s libclnt
  && echo /opt/molt-oracle > /etc/ld.so.conf.d/molt-oracle.conf && ldconfig \
  && ! ldd /opt/molt-oracle/libclntsh.so.21.1 | grep -q "not found"
 COPY --from=crdb /cockroach/cockroach /usr/local/bin/cockroach
+# Oracle's terms for the Instant Client libraries above travel with the image (third_party/oracle-instantclient).
+COPY third_party/oracle-instantclient/LICENSE /usr/share/licenses/oracle-instantclient/LICENSE
 RUN useradd --uid 10001 --create-home --home-dir /home/mm --shell /bin/bash mm \
  && mkdir -p /data && chown mm:mm /data
 ENV PATH=/opt/venv/bin:/opt/mm/bin:$PATH \
@@ -53,7 +55,8 @@ ENV PATH=/opt/venv/bin:/opt/mm/bin:$PATH \
     MM_WORKSPACES=/data/migrations \
     MM_SCRATCH_CRDB_STORE=/data/crdb \
     HOME=/home/mm \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    COCKROACH_SKIP_ENABLING_DIAGNOSTIC_REPORTING=true
 COPY . /opt/mm
 ARG MM_VERSION=dev
 RUN chmod +x /opt/mm/bin/* /opt/mm/tools/container/entrypoint.sh \

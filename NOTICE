@@ -1,0 +1,13 @@
+CockroachDB Migration Console
+Copyright (c) 2026 Cockroach Labs, Inc.
+
+Created by Sharath Kampili (https://github.com/roachsharath), original author.
+Maintained by Lee Long and SaiKiran Kshatriya. See AUTHORS.
+
+No open-source licence has been granted for this repository yet; see RELEASING.md.
+
+Third-party software in the app image:
+- Oracle Instant Client 21 Basic Light: Oracle Free Distribution, Hosting, and Use Terms and Conditions,
+  third_party/oracle-instantclient/LICENSE.
+- MOLT Fetch, MOLT Verify, MOLT Replicator and CockroachDB, copied unmodified from their published images
+  (Cockroach Labs).

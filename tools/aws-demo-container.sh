@@ -69,7 +69,7 @@ EOF
 }
 
 case "${1:-}" in
-  install) img="${2:-ghcr.io/roachsharath/crdb-migration-console:latest}"; ship "$img"; run_remote "$img"
+  install) img="${2:-ghcr.io/roachsharath/crdb-migration-console:v1.0.0}"; ship "$img"; run_remote "$img"
            echo "Console now runs from $img behind https://$(remote 'grep -oP "(?<=MM_CONSOLE_PUBLIC_ORIGIN=).*" ~/.mm-lab/console-app.env')";;
   upgrade) [ -n "${2:-}" ] || { echo "usage: $0 upgrade <image>"; exit 2; }; ship "$2"; run_remote "$2";;
   status)  remote "podman ps -a --filter name=$NAME --format '{{.Names}} {{.Image}} {{.Status}}'; curl -s localhost:8790/api/health; echo;

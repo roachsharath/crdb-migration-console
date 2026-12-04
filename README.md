@@ -1,5 +1,8 @@
 # CockroachDB Migration Console
 
+Created by **Sharath Kampili** ([@roachsharath](https://github.com/roachsharath)). Maintained by Lee Long and
+SaiKiran Kshatriya. Current release: **v1.0.0**.
+
 One-click, phase-gated migration to CockroachDB from **Oracle, PostgreSQL, MySQL, SQL Server**, or another
 CockroachDB cluster, for any target deployment (self-hosted, Cloud Advanced/Dedicated, Standard, Basic).
 
@@ -17,11 +20,26 @@ intake → diagnose → size → convert → prepare → load → replicate → 
 **It runs inside your network**, next to your databases. Data moves straight from the source to CockroachDB, and
 nothing is sent to Cockroach Labs. The source is only read; artifacts never contain row data or credentials.
 
+- [Screenshots](#screenshots)
 - [Quick start: your machine](#quick-start-your-machine)
 - [Deploy to the cloud: AWS, Azure, GCP](#deploy-to-the-cloud)
 - [After deploying](#after-deploying)
 - [Security checklist](#security-checklist)
 - [Repository layout](#repository-layout)
+- [Credits and releases](#credits-and-releases)
+
+---
+
+## Screenshots
+
+All screenshots use the fictional "Acme Financial" demo estate: ten Oracle 19c schemas migrated to CockroachDB.
+
+| | |
+|---|---|
+| ![How it works](docs/images/01-how-it-works.png) **How it works**: discover, explore, migrate, prove. | ![Diagnostic kits](docs/images/02-diagnostic-kits.png) **Diagnostic kits**: read-only Oracle and code kits, run here or by the customer. |
+| ![Oracle report](docs/images/03-oracle-report.png) **Oracle report**: version, size, readiness for online migration, findings. | ![Migration tasks](docs/images/04-migration-tasks.png) **Migration tasks**: one task per schema, one click on every task. |
+| ![Cut-over](docs/images/05-cutover.png) **Cut-over**: write freeze timer, drain, DATE repair, final verify, switch. | ![Live load](docs/images/06-live-load.png) **Live**: rows and throughput per table during the load. |
+| ![Application proof](docs/images/07-application-proof.png) **Application proof**: the same statement on Oracle and CockroachDB, identical results. | ![Program summary](docs/images/08-program-summary.png) **Program summary**: rows validated, SQL proven, effort, write freeze. |
 
 ---
 
@@ -32,7 +50,7 @@ and the database drivers, including the Oracle driver, so no Oracle client is re
 
 ```bash
 docker run -d --name mm -p 127.0.0.1:8790:8790 -v mm-data:/data \
-  ghcr.io/roachsharath/crdb-migration-console:latest
+  ghcr.io/roachsharath/crdb-migration-console:v1.0.0
 ```
 
 Open **http://localhost:8790** and create the administrator on the first visit. A built-in scratch CockroachDB
@@ -90,7 +108,7 @@ tools/deploy.sh <aws|azure|gcp> --destroy   # delete everything it created
 | `MM_DOMAIN` | Use your own DNS name instead of `<ip>.sslip.io`. Point its A record at the VM's IP. |
 | `MM_DEPLOY_NAME` | Resource name prefix (default `mm-<your user>`). Use the same value for `--destroy`. |
 | `MM_SSH_KEY` | Public key for SSH (default `~/.ssh/id_ed25519.pub` or `id_rsa.pub`). |
-| `MM_IMAGE` | Image to run (default `ghcr.io/roachsharath/crdb-migration-console:latest`). Pin a tag for repeatable installs. |
+| `MM_IMAGE` | Image to run (default `ghcr.io/roachsharath/crdb-migration-console:v1.0.0`). Pinned to the release; change it to the newest tag from the Releases page to upgrade. |
 | `GHCR_USER` / `GHCR_TOKEN` | Only for a private image: pull credentials (`read:packages`). `--ship-image` copies your local image over SSH instead. |
 
 > **Reaching your databases.** The script uses the default VPC/network. If the source or target is on a private
@@ -230,7 +248,7 @@ ssh ubuntu@<vm-ip>
 sudo apt-get update && sudo apt-get install -y docker.io && sudo systemctl enable --now docker
 sudo docker network create mm
 sudo docker run -d --name mm --network mm --restart unless-stopped -v mm-data:/data \
-  -e MM_CONSOLE_SECURE_COOKIE=1 ghcr.io/roachsharath/crdb-migration-console:latest
+  -e MM_CONSOLE_SECURE_COOKIE=1 ghcr.io/roachsharath/crdb-migration-console:v1.0.0
 DOMAIN=$(curl -s https://checkip.amazonaws.com).sslip.io      # or your own DNS name
 printf '%s {\n\treverse_proxy mm:8790\n}\n' "$DOMAIN" | sudo tee /opt/Caddyfile
 sudo docker run -d --name caddy --network mm --restart unless-stopped -p 80:80 -p 443:443 \
@@ -255,13 +273,13 @@ Day-to-day commands:
 ```bash
 docker exec -it mm mm doctor                     # the mm command line, same /data
 docker logs -f mm                                # console log
-docker pull ghcr.io/roachsharath/crdb-migration-console:latest \
+docker pull ghcr.io/roachsharath/crdb-migration-console:v1.0.0 \
   && docker rm -f mm && docker run ...           # upgrade (re-run your original command); data stays in mm-data
 docker run --rm -v mm-data:/data -v "$PWD":/backup ubuntu tar czf /backup/mm-data.tgz -C / data   # backup
 ```
 
 On a cloud VM, prefix with `sudo`. To upgrade there, run
-`sudo docker pull ghcr.io/roachsharath/crdb-migration-console:latest && sudo /opt/mm/start.sh`, which restarts
+`sudo docker pull ghcr.io/roachsharath/crdb-migration-console:v1.0.0 && sudo /opt/mm/start.sh`, which restarts
 both containers on the new image and keeps the data.
 
 A restart signs everyone out and marks any running steps as *interrupted*. Replication resumes from its checkpoint.
@@ -302,3 +320,12 @@ Native Network Encryption; use a TCPS listener instead. See [DEPLOY.md](DEPLOY.m
 - [ORACLE-QUICKSTART.md](ORACLE-QUICKSTART.md): an Oracle migration end to end.
 - [`recipes/`](recipes/): commands for each source engine and each target tier.
 - [`lab/oracle/MOLT-FINDINGS.md`](lab/oracle/MOLT-FINDINGS.md): known limits and workarounds.
+
+## Credits and releases
+
+- Created by **Sharath Kampili** ([@roachsharath](https://github.com/roachsharath)), original author of the
+  Migration Method, the `mm` CLI and the Migration Console. Maintained by Lee Long and SaiKiran Kshatriya. See
+  [AUTHORS](AUTHORS) and [CITATION.cff](CITATION.cff).
+- Copyright Cockroach Labs, Inc. See [NOTICE](NOTICE), including third-party software in the image.
+- Releases are versioned (`v1.0.0` is the first) and published as image tags; see [RELEASING.md](RELEASING.md) and
+  the Releases page.
